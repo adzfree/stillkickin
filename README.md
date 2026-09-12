@@ -122,8 +122,9 @@ bookmark, and it runs with no network.
 
 2. Install mkcert's CA on the phone.
 
-   - On the server, run `mkcert -CAROOT` to find the CA directory. The
-     file is `rootCA.pem`.
+   - On the server, find the CA directory with `mkcert -CAROOT`. If
+     mkcert is not installed on the server, the default location on
+     Linux is `~/.local/share/mkcert/`. The file is `rootCA.pem`.
    - Copy it to the phone and rename it to `rootCA.crt`. Android keys
      off the extension.
    - Android 11 and newer: Settings, Security, More security settings,
