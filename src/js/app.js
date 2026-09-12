@@ -1,0 +1,716 @@
+import { Router } from './router.js';
+import { renderList, renderDetail, renderNotFound, renderFermentBar, renderStartButton } from './views.js';
+import { getTrackableIngredients, loadState, saveState, renderTracker, attachTrackerEvents } from './tracker.js';
+import { getActiveFerment, startFerment, stopFerment, logTemp, logGravity, markNutrientDone, getProgress, getOverdueNutrients, shareCalendarFile, parseFermentDays } from './ferment.js';
+import { getActiveRun, createRun, startRun, advanceStep, previousStep, setAmbientTemp, setCutoffTemp, setPower, addForeshotsMl, addHeadsJar, addSnapshot, startUnattended, completeRun, deleteRun, deleteArchivedRun, getProfile, getArchivedRuns, EQUIPMENT_PROFILES } from './distill.js';
+import { renderDistillScreen, renderDistillBottom, renderRunsList, renderSetupPage } from './distill-views.js';
+import { renderCalculator, attachCalculatorEvents } from './calculator-views.js';
+
+const router = new Router();
+const main = document.getElementById('app-main');
+const headerTitle = document.querySelector('.header-title');
+const headerBack = document.getElementById('header-back');
+
+function h(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+/** Cache recipes once loaded. */
+let recipes = null;
+let recipesPromise = null;
+
+/** Tracker cleanup function — called when navigating away from a detail page. */
+let trackerCleanup = null;
+
+function cleanupTracker() {
+  if (trackerCleanup) {
+    trackerCleanup();
+    trackerCleanup = null;
+  }
+}
+
+function loadRecipes() {
+  if (recipes) return Promise.resolve(recipes);
+  if (recipesPromise) return recipesPromise;
+
+  recipesPromise = fetch('/data/recipes.json')
+    .then(r => {
+      if (!r.ok) throw new Error(`Failed to load recipes: ${r.status}`);
+      return r.json();
+    })
+    .then(data => {
+      recipes = data;
+      return recipes;
+    });
+
+  return recipesPromise;
+}
+
+function getRecipe(id) {
+  return recipes ? recipes.find(r => r.id === id) : null;
+}
+
+function updateHeader(route, data) {
+  if (route === 'detail' && data) {
+    headerTitle.textContent = data.name;
+    headerBack.classList.remove('hidden');
+    headerBack.href = '#/';
+  } else if (route === 'distill' && data) {
+    headerTitle.textContent = 'Distillation';
+    headerBack.classList.remove('hidden');
+    headerBack.href = data.washId ? `#/recipe/${data.washId}` : '#/';
+  } else {
+    headerTitle.textContent = 'StillKickin';
+    headerBack.classList.add('hidden');
+    headerBack.removeAttribute('href');
+  }
+}
+
+// ── Route handlers ──────────────────────────────
+
+router.on('/', async () => {
+  cleanupTracker();
+  try {
+    await loadRecipes();
+    updateHeader('list');
+    const ferment = getActiveFerment();
+    if (ferment) ferment._progress = getProgress(ferment);
+    const tabs = `
+      <div class="nav-tabs">
+        <a href="#/" class="nav-tab active">Washes</a>
+        <a href="#/runs" class="nav-tab">Runs</a>
+        <a href="#/calculator" class="nav-tab">Calc</a>
+      </div>`;
+    main.innerHTML = tabs + renderList(recipes, ferment);
+    main.classList.add('fade-in');
+    main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+  } catch (e) {
+    main.innerHTML = `<div class="empty-state"><h2>Couldn't load recipes</h2><p>${h(e.message)}</p><p>Check your connection and refresh.</p></div>`;
+  }
+});
+
+router.on('/runs', async () => {
+  cleanupTracker();
+  updateHeader('list');
+  const runs = getArchivedRuns();
+  const tabs = `
+    <div class="nav-tabs">
+      <a href="#/" class="nav-tab">Washes</a>
+      <a href="#/runs" class="nav-tab active">Runs</a>
+      <a href="#/calculator" class="nav-tab">Calc</a>
+    </div>`;
+  main.innerHTML = tabs + renderRunsList(runs);
+
+  // Handle delete-run clicks (button inside <a>, stop navigation)
+  const onDeleteClick = (e) => {
+    const btn = e.target.closest('[data-action="delete-run"]');
+    if (!btn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const runId = btn.dataset.runId;
+    if (runId && confirm('Delete this run?')) {
+      deleteArchivedRun(runId);
+      // Re-render directly — hash may not change if already on #/runs
+      main.innerHTML = tabs + renderRunsList(getArchivedRuns());
+    }
+  };
+  main.addEventListener('click', onDeleteClick);
+  trackerCleanup = () => main.removeEventListener('click', onDeleteClick);
+
+  main.classList.add('fade-in');
+  main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+});
+
+router.on('/recipe/:id', async (params) => {
+  cleanupTracker();
+  try {
+    await loadRecipes();
+  } catch (e) {
+    updateHeader('detail', null);
+    main.innerHTML = `<div class="empty-state"><h2>Couldn't load recipes</h2><p>${h(e.message)}</p><p>Check your connection and refresh.</p></div>`;
+    return;
+  }
+  const recipe = getRecipe(params.id);
+
+  if (!recipe) {
+    updateHeader('detail', null);
+    main.innerHTML = renderNotFound();
+    return;
+  }
+
+  updateHeader('detail', recipe);
+
+  const ferment = getActiveFerment();
+  const isFermenting = ferment && ferment.recipeId === params.id;
+
+  main.innerHTML = renderDetail(recipe, ferment);
+  main.classList.add('fade-in');
+  main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+
+  // ── Set up tracker or ferment bar ────────────
+  const container = document.getElementById('tracker-container');
+  if (!container) return;
+
+  if (isFermenting && ferment) {
+    // Show ferment dashboard with live countdowns
+    const updateFermentBar = () => {
+      const current = getActiveFerment();
+      if (!current || current.recipeId !== params.id) {
+        container.innerHTML = renderStartButton(params.id);
+        attachFermentEvents(params.id, recipe);
+        return;
+      }
+      const progress = getProgress(current);
+      const overdue = getOverdueNutrients(current);
+      container.innerHTML = renderFermentBar(current, progress, overdue, recipe);
+      attachFermentEvents(params.id, recipe);
+    };
+
+    updateFermentBar();
+
+    // Auto-refresh countdowns every 60s
+    const interval = setInterval(updateFermentBar, 60000);
+    trackerCleanup = () => clearInterval(interval);
+  } else if (!ferment) {
+    // No ferment active — show tracker + start button
+    const items = getTrackableIngredients(recipe);
+    if (items.length > 0) {
+      loadState(params.id, items);
+
+      const refreshTracker = (updatedItems) => {
+        container.innerHTML = renderTracker(updatedItems) + renderStartButton(params.id);
+        // Re-attach tracker events (they're on the old DOM which was replaced)
+        attachTrackerEvents(params.id, updatedItems, refreshTracker);
+        attachFermentEvents(params.id, recipe);
+      };
+
+      refreshTracker(items);
+      trackerCleanup = () => {
+        if (container._fermentAbort) container._fermentAbort.abort();
+      };
+    } else {
+      container.innerHTML = renderStartButton(params.id);
+      attachFermentEvents(params.id, recipe);
+      trackerCleanup = () => {};
+    }
+  } else {
+    // Fermenting a different recipe — show tracker only
+    const items = getTrackableIngredients(recipe);
+    if (items.length > 0) {
+      loadState(params.id, items);
+      const updateUI = (updatedItems) => {
+        container.innerHTML = renderTracker(updatedItems);
+      };
+      updateUI(items);
+      trackerCleanup = attachTrackerEvents(params.id, items, updateUI);
+    }
+  }
+});
+
+// ── Ferment actions ────────────────────────────
+
+// ── Distillation routes ────────────────────────
+
+router.on('/distill/new', () => {
+  cleanupTracker();
+  try {
+    const runs = getArchivedRuns();
+    const lastVolume = runs.length > 0 && runs[0].phases?.foreshots?.targetMl
+      ? Math.round(runs[0].phases.foreshots.targetMl / 4)
+      : 25;
+    const run = createRun(null, new Date().toISOString().slice(0, 10), lastVolume, 'digiboil-reflux');
+    startRun(run);
+    updateHeader('distill');
+    headerTitle.textContent = 'Setup';
+    headerBack.classList.remove('hidden');
+    headerBack.href = '#/runs';
+    main.innerHTML = renderSetupPage(run);
+    const saveBtn = document.getElementById('ds-setup-save');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', () => {
+        const name = document.getElementById('ds-setup-name')?.value?.trim() || run.washName;
+        const volume = parseInt(document.getElementById('ds-setup-volume')?.value) || 25;
+        const equipment = document.getElementById('ds-setup-equipment')?.value || run.equipment;
+        const ambient = parseFloat(document.getElementById('ds-setup-ambient')?.value) || null;
+        const cutoff = parseFloat(document.getElementById('ds-setup-cutoff')?.value) || run.cutoffTemp;
+        const power = parseInt(document.getElementById('ds-setup-power')?.value) || run.powerProfile.hearts;
+        run.washName = name;
+        run.phases.foreshots.targetMl = Math.round((volume / 25) * 100);
+        run.equipment = equipment;
+        run.ambientTemp = ambient;
+        run.cutoffTemp = cutoff;
+        run.powerProfile.hearts = power;
+        run._setupSaved = true;
+        localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+        window.location.hash = '#/distill/' + run.id;
+      });
+    }
+  } catch (e) {
+    alert('Error creating run: ' + e.message);
+  }
+});
+
+router.on('/distill/:runId/setup', (params) => {
+  cleanupTracker();
+  const run = getActiveRun();
+  if (!run || run.id !== params.runId) {
+    window.location.hash = '#/runs';
+    return;
+  }
+  updateHeader('distill');
+  headerTitle.textContent = 'Setup';
+  headerBack.classList.remove('hidden');
+  headerBack.href = run._setupSaved ? '#/distill/' + run.id : '#/runs';
+
+  main.innerHTML = renderSetupPage(run);
+
+  const saveBtn = document.getElementById('ds-setup-save');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', () => {
+      const name = document.getElementById('ds-setup-name')?.value?.trim() || run.washName;
+      const volume = parseInt(document.getElementById('ds-setup-volume')?.value) || 25;
+      const equipment = document.getElementById('ds-setup-equipment')?.value || run.equipment;
+      const ambient = parseFloat(document.getElementById('ds-setup-ambient')?.value) || null;
+      const cutoff = parseFloat(document.getElementById('ds-setup-cutoff')?.value) || run.cutoffTemp;
+      const power = parseInt(document.getElementById('ds-setup-power')?.value) || run.powerProfile.hearts;
+
+      run.washName = name;
+      run.phases.foreshots.targetMl = Math.round((volume / 25) * 100);
+      run.equipment = equipment;
+      run.ambientTemp = ambient;
+      run.cutoffTemp = cutoff;
+      run.powerProfile.hearts = power;
+      run._setupSaved = true;
+      localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+      window.location.hash = '#/distill/' + run.id;
+    });
+  }
+});
+
+router.on('/distill/:runId', async (params) => {
+  cleanupTracker();
+  let run = getActiveRun();
+  if (!run || run.id !== params.runId) {
+    // Check archives
+    const archived = getArchivedRuns();
+    run = archived.find(r => r.id === params.runId);
+  }
+
+  if (!run) {
+    main.innerHTML = renderNotFound();
+    updateHeader('detail', null);
+    return;
+  }
+
+  // Fix stale data: old code could save currentStep past array end
+  const profile = getProfile(run);
+  if (run.currentStep >= profile.steps.length) {
+    run.currentStep = profile.steps.length - 1;
+    // Update the correct storage key
+    const active = getActiveRun();
+    if (active && active.id === run.id) {
+      localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+    } else {
+      const archived = getArchivedRuns();
+      const idx = archived.findIndex(r => r.id === run.id);
+      if (idx !== -1) {
+        archived[idx] = run;
+        localStorage.setItem('stillkickin-distill-runs', JSON.stringify(archived));
+      }
+    }
+  }
+
+  updateHeader('distill', run);
+  headerTitle.textContent = 'Distillation';
+  headerBack.classList.remove('hidden');
+  headerBack.href = run.finishedAt ? '#/runs' : (run.washId ? `#/recipe/${run.washId}` : '#/');
+
+  const render = () => {
+    main.innerHTML = renderDistillScreen(run);
+    const bottom = document.getElementById('distill-bottom');
+    if (bottom) {
+      bottom.innerHTML = renderDistillBottom(run);
+      attachDistillEvents(run);
+    }
+  };
+
+  render();
+
+  // Refresh unattended timer
+  if (run.unattendedStartedAt) {
+    const timerInterval = setInterval(() => {
+      const el = document.getElementById('ds-running-time');
+      if (el) {
+        const elapsed = Date.now() - new Date(run.unattendedStartedAt).getTime();
+        const h = Math.floor(elapsed / 3600000);
+        const m = Math.floor((elapsed % 3600000) / 60000);
+        const s = Math.floor((elapsed % 60000) / 1000);
+        el.textContent = `Running: ${h}h ${m}m ${s}s`;
+      }
+    }, 1000);
+    trackerCleanup = () => clearInterval(timerInterval);
+  }
+});
+
+// ── Calculator route ───────────────────────────
+
+router.on('/calculator', () => {
+  cleanupTracker();
+  updateHeader('list');
+  headerTitle.textContent = 'Calculator';
+  headerBack.classList.add('hidden');
+  headerBack.removeAttribute('href');
+
+  const tabs = `
+    <div class="nav-tabs">
+      <a href="#/" class="nav-tab">Washes</a>
+      <a href="#/runs" class="nav-tab">Runs</a>
+      <a href="#/calculator" class="nav-tab active">Calc</a>
+    </div>`;
+  main.innerHTML = tabs + renderCalculator();
+  attachCalculatorEvents();
+
+  main.classList.add('fade-in');
+  main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+});
+
+// ── Distillation actions ────────────────────────
+
+function attachDistillEvents(run) {
+  const screen = document.getElementById('distill-screen');
+  if (!screen) return;
+
+  // Abort old listener
+  if (screen._distillAbort) screen._distillAbort.abort();
+  const ac = new AbortController();
+  screen._distillAbort = ac;
+
+  screen.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    const refresh = () => {
+      main.innerHTML = renderDistillScreen(run);
+      const bottom = document.getElementById('distill-bottom');
+      if (bottom) bottom.innerHTML = renderDistillBottom(run);
+      attachDistillEvents(run);
+    };
+
+    if (action === 'advance-step') {
+      advanceStep(run);
+      if (run.currentStep === 5) {
+        startUnattended(run);
+      }
+      refresh();
+    }
+
+    if (action === 'previous-step') {
+      previousStep(run);
+      refresh();
+    }
+
+    if (action === 'save-ambient') {
+      const input = document.getElementById('ds-ambient');
+      if (input) setAmbientTemp(run, parseFloat(input.value) || null);
+    }
+
+    if (action === 'save-power') {
+      const input = document.getElementById('ds-power');
+      if (input) setPower(run, 'hearts', parseInt(input.value) || 35);
+    }
+
+    if (action === 'save-cutoff') {
+      const input = document.getElementById('ds-cutoff');
+      if (input) setCutoffTemp(run, parseFloat(input.value) || 78.8);
+    }
+
+    if (action === 'foreshots-add') {
+      addForeshotsMl(run, parseInt(btn.dataset.ml) || 0);
+      refresh();
+    }
+
+    if (action === 'heads-add') {
+      const ml = parseInt(btn.dataset.ml) || 0;
+      const jars = run.phases.heads.jars;
+      if (jars.length === 0) {
+        addHeadsJar(run, ml);
+      } else {
+        const last = jars[jars.length - 1];
+        last.ml += ml;
+        localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+      }
+      refresh();
+    }
+
+    if (action === 'heads-new-jar') {
+      addHeadsJar(run, 0);
+      refresh();
+    }
+
+    if (action === 'snapshot') {
+      const temp = prompt('Column-top temp (°C):');
+      if (temp === null) return;
+      const power = prompt('Voltage controller (%):', run.powerProfile.hearts || '');
+      if (power === null) return;
+      const plates = prompt('Plates (stable / flooding / dry):', 'stable');
+      addSnapshot(run, {
+        temp: parseFloat(temp) || null,
+        power: parseInt(power) || null,
+        plates: plates || null,
+      });
+      refresh();
+    }
+
+    if (action === 'edit-setup') {
+      window.location.hash = '#/distill/' + run.id + '/setup';
+    }
+
+    if (action === 'start-timer') {
+      const timerEl = document.getElementById('ds-timer');
+      if (!timerEl) return;
+      const display = timerEl.querySelector('.ds-timer-display');
+      const btn = timerEl.querySelector('.ds-timer-btn');
+      if (!display || !btn) return;
+
+      // If already running, reset
+      if (timerEl._timerId) {
+        clearInterval(timerEl._timerId);
+        timerEl._timerId = null;
+        display.textContent = '00:00';
+        btn.textContent = '▶ Start timer';
+        return;
+      }
+
+      const start = Date.now();
+      btn.textContent = '↺ Reset';
+      const tick = () => {
+        const elapsed = Math.floor((Date.now() - start) / 1000);
+        const m = Math.floor(elapsed / 60);
+        const s = elapsed % 60;
+        display.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      };
+      tick();
+      timerEl._timerId = setInterval(tick, 1000);
+    }
+
+    if (action === 'complete-run') {
+      advanceStep(run);
+      refresh();
+    }
+
+    if (action === 'save-postrun') {
+      const heartsMl = parseInt(document.getElementById('ds-hearts-ml')?.value) || null;
+      const cutoffActual = parseFloat(document.getElementById('ds-cutoff-actual')?.value) || null;
+      const cutoffClean = document.getElementById('ds-cutoff-clean')?.value || null;
+      const quality = document.getElementById('ds-quality')?.value || null;
+      const powerActual = parseInt(document.getElementById('ds-power-actual')?.value) || null;
+      const note = document.getElementById('ds-notes')?.value || '';
+
+      completeRun(run, { heartsMl, cutoffActual, cutoffClean, quality, powerActual, note });
+      refresh();
+    }
+  }, { signal: ac.signal });
+
+  // Auto-save on change for inputs
+  screen.addEventListener('change', (e) => {
+    const input = e.target.closest('[data-action]');
+    if (!input) return;
+    const action = input.dataset.action;
+    const value = parseFloat(input.value);
+    if (isNaN(value)) return;
+
+    if (action === 'save-ambient') setAmbientTemp(run, value);
+    if (action === 'save-power') setPower(run, 'hearts', Math.round(value));
+    if (action === 'save-cutoff') setCutoffTemp(run, value);
+  }, { signal: ac.signal });
+}
+
+// ── Ferment actions ────────────────────────────
+
+async function confirmAndStartFerment(recipe, initialTemp, initialOG, startDate) {
+  const existing = getActiveFerment();
+  let proceed = true;
+
+  if (existing) {
+    proceed = confirm(
+      `You have an active ferment for "${existing.recipeName}".\n\n` +
+      `Start a new ferment for "${recipe.name}" and stop the current one?`
+    );
+  }
+
+  if (!proceed) return;
+
+  const state = startFerment(recipe, startDate);
+
+  // Log initial temp if provided
+  if (initialTemp != null && !isNaN(initialTemp)) {
+    logTemp(initialTemp);
+    localStorage.setItem('stillkickin-last-temp', initialTemp);
+  }
+
+  // Log initial gravity if provided
+  if (initialOG != null && !isNaN(initialOG)) {
+    logGravity('og', initialOG);
+  }
+
+  // Offer calendar integration
+  const addCal = confirm(
+    'Ferment started!\n\nAdd nutrient reminders and finish date to your calendar?'
+  );
+
+  if (addCal) {
+    await shareCalendarFile(state);
+  }
+
+  // Re-render the current page with ferment bar
+  window.location.reload();
+}
+
+function attachFermentEvents(recipeId, recipe) {
+  const container = document.getElementById('tracker-container');
+  if (!container) return;
+
+  // Use AbortController to remove old handler without cloning
+  if (container._fermentAbort) {
+    container._fermentAbort.abort();
+  }
+  const ac = new AbortController();
+  container._fermentAbort = ac;
+
+  container.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+
+    const action = btn.dataset.action;
+
+    if (action === 'show-start-form') {
+      const form = document.getElementById('fm-start-form');
+      const startBtn = container.querySelector('.fm-start');
+      if (form && startBtn) {
+        form.classList.remove('hidden');
+        startBtn.classList.add('hidden');
+        // Default date to today
+        const dateInput = document.getElementById('fm-start-date');
+        if (dateInput && !dateInput.value) {
+          dateInput.value = new Date().toISOString().slice(0, 10);
+        }
+        // Pre-fill with last used temperature
+        const tempInput = document.getElementById('fm-start-temp');
+        if (tempInput) {
+          const lastTemp = localStorage.getItem('stillkickin-last-temp');
+          if (lastTemp) tempInput.value = lastTemp;
+        }
+        // Calculate and show estimated finish
+        const estimateEl = document.getElementById('fm-start-estimate');
+        if (estimateEl && recipe) {
+        const days = parseFermentDays(recipe.fermentationTime);
+          const startDate = dateInput?.value ? new Date(dateInput.value + 'T00:00:00') : new Date();
+          const finish = new Date(startDate);
+          finish.setDate(finish.getDate() + days.upper);
+          const finishStr = finish.toLocaleDateString('en-GB', {
+            weekday: 'short', month: 'short', day: 'numeric',
+          });
+          estimateEl.textContent = `Est. finish: ${finishStr} (${days.lower}-${days.upper} days)`;
+        }
+        // Focus the temp input
+        setTimeout(() => document.getElementById('fm-start-temp')?.focus(), 50);
+      }
+      return;
+    }
+
+    if (action === 'hide-start-form') {
+      const form = document.getElementById('fm-start-form');
+      const startBtn = container.querySelector('.fm-start');
+      if (form && startBtn) {
+        form.classList.add('hidden');
+        startBtn.classList.remove('hidden');
+      }
+      return;
+    }
+
+    if (action === 'start-ferment') {
+      const input = document.getElementById('fm-start-temp');
+      const ogInput = document.getElementById('fm-start-og');
+      const dateInput = document.getElementById('fm-start-date');
+      const temp = input ? parseFloat(input.value) : null;
+      const og = ogInput ? parseFloat(ogInput.value) : null;
+      const startDate = dateInput?.value || null;
+      if (input && (isNaN(temp) || temp < 0 || temp > 40)) {
+        input.style.borderColor = 'var(--color-secondary)';
+        return;
+      }
+      await confirmAndStartFerment(recipe, temp, og, startDate);
+    }
+
+    if (action === 'stop-ferment') {
+      const sure = confirm(`Stop the ferment for "${recipe.name}"?`);
+      if (!sure) return;
+      stopFerment();
+      window.location.reload();
+    }
+
+    if (action === 'start-distill') {
+      const ferment = getActiveFerment();
+      if (!ferment) return;
+      const washVolume = parseInt(recipe.targetVolume) || 25;
+      const run = createRun(ferment.recipeId, ferment.recipeName, washVolume, 'digiboil-reflux');
+      startRun(run);
+      window.location.hash = '#/distill/' + run.id;
+    }
+
+    if (action === 'nutrient-done') {
+      const index = parseInt(btn.dataset.index);
+      if (isNaN(index)) return;
+      markNutrientDone(index);
+      const ferment = getActiveFerment();
+      if (ferment && ferment.recipeId === recipeId) {
+        const progress = getProgress(ferment);
+        const overdue = getOverdueNutrients(ferment);
+        container.innerHTML = renderFermentBar(ferment, progress, overdue, recipe);
+        attachFermentEvents(recipeId, recipe);
+      }
+    }
+  }, { signal: ac.signal });
+
+  // Auto-save temp and FG on change — no button needed
+  container.addEventListener('change', (e) => {
+    const input = e.target.closest('.fm-auto-save');
+    if (!input) return;
+    const action = input.dataset.action;
+    const value = parseFloat(input.value);
+    if (isNaN(value)) return;
+
+    const ferment = getActiveFerment();
+    if (!ferment || ferment.recipeId !== recipeId) return;
+
+    if (action === 'save-temp' && value >= 0 && value <= 40) {
+      logTemp(value);
+    }
+    if (action === 'save-fg' && value >= 0.980 && value <= 1.200) {
+      logGravity('fg', value);
+    }
+
+    const progress = getProgress(ferment);
+    const overdue = getOverdueNutrients(ferment);
+    container.innerHTML = renderFermentBar(ferment, progress, overdue, recipe);
+    attachFermentEvents(recipeId, recipe);
+  }, { signal: ac.signal });
+}
+
+// ── Boot ────────────────────────────────────────
+
+router.start();
+
+// Register service worker for offline support
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => {
+      // Offline support is the point of this app. A registration failure
+      // means the user silently loses it, so say so out loud.
+      console.error('Service worker registration failed:', err);
+    });
+  });
+}

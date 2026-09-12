@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- Background circle -->
+  <circle cx="256" cy="256" r="248" fill="#1A1A1A" stroke="#FFB300" stroke-width="12"/>
+
+  <!-- Flask / pot still body -->
+  <path d="M170 340 L170 200 Q170 160 200 150 L220 140 L220 100 L180 100 L180 80 L332 80 L332 100 L292 100 L292 140 L312 150 Q342 160 342 200 L342 340 Z"
+        fill="none" stroke="#FFB300" stroke-width="10" stroke-linejoin="round"/>
+
+  <!-- Liquid level -->
+  <path d="M180 280 L332 280" stroke="#FF8F00" stroke-width="8" opacity="0.8"/>
+
+  <!-- Lyne arm / condenser -->
+  <path d="M342 170 L380 140 L380 90" fill="none" stroke="#FFB300" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+
+  <!-- Condenser coil -->
+  <path d="M380 90 L380 60 Q420 45 420 70 Q420 95 380 80" fill="none" stroke="#FFB300" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Drip -->
+  <circle cx="380" cy="105" r="6" fill="#FFB300"/>
+
+  <!-- Collection vessel -->
+  <path d="M350 120 L410 120 L405 160 L355 160 Z" fill="none" stroke="#FFB300" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M360 130 L400 130" stroke="#FF8F00" stroke-width="5" opacity="0.6"/>
+
+  <!-- Flame / heat -->
+  <path d="M220 360 Q240 340 256 360 Q272 340 292 360"
+        fill="none" stroke="#BF360C" stroke-width="8" stroke-linecap="round"/>
+  <path d="M236 380 Q248 365 256 380 Q264 365 276 380"
+        fill="none" stroke="#FF8F00" stroke-width="6" stroke-linecap="round"/>
+</svg>

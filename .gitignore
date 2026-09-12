@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+
+# Local agent session state
+.session/
+.pi/
+
+# Dev TLS certificates. certs/key.pem is a private key.
+certs/
+
+# Local-only files. Kept on disk, never published.
+public/rootCA.pem
+public/.well-known/assetlinks.json

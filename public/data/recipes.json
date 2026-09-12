@@ -1,0 +1,100 @@
+[
+  {
+    "id": "ec1118-fermaid",
+    "name": "EC-1118 + Fermaid O Dextrose Wash",
+    "description": "A clean, cool ferment using Lalvin EC-1118 champagne yeast with a staggered nutrient protocol. Three doses of Fermaid O at pitch, 24h, and 48h keep the yeast healthy through a high-gravity 7 kg dextrose charge. Slower than turbo, but the result is noticeably cleaner straight off the still — an excellent base for gin or any neutral spirit.",
+    "targetVolume": "25 L",
+    "estimatedAbv": "~16-17%",
+    "fermentationTime": "10-14 days",
+    "fermentationTemp": "18-22°C (64-72°F)",
+    "expectedFG": 0.990,
+    "ingredients": [
+      { "name": "Dextrose (glucose)", "amount": "7.0 kg" },
+      { "name": "Lalvin EC-1118 yeast", "amount": "2-3 sachets (10-15 g total)", "notes": "Champagne yeast — neutral, hardy, tolerates up to 18% ABV. Extra pitch rate for the high gravity." },
+      { "name": "Fermaid O (organic yeast nutrient)", "amount": "36 g total", "notes": "Split into three 12 g doses: at pitch, 24h, and 48h" },
+      { "name": "Water (clean tap)", "amount": "to 25 L total" }
+    ],
+    "instructions": [
+      { "stepNumber": 1, "title": "Sanitise everything", "detail": "EC-1118 is a slow starter compared to turbo yeast. A sanitised fermenter is non-negotiable — any bacteria get a head start while the yeast is ramping up. Clean and thoroughly sanitise your fermenter, lid, airlock, and mixing paddle.", "timeHint": "" },
+      { "stepNumber": 2, "title": "Dissolve dextrose + first Fermaid O dose", "detail": "Pour 12-15 L of hot water (50-60°C) into the fermenter. Gradually add the 7.0 kg of dextrose, stirring vigorously until the liquid is crystal clear. Weigh out your first 12 g of Fermaid O and stir it directly into the warm sugar water until fully dissolved.", "timeHint": "~15 min" },
+      { "stepNumber": 3, "title": "Top up and cool to pitching temperature", "detail": "Top up the fermenter with cold water until the total volume hits exactly the 25 L mark. Stir thoroughly from the bottom up — the heavy sugar syrup needs to be completely blended with the top water layer. Do not proceed until the wash temperature is stable between 20°C and 25°C.", "timeHint": "~10 min + cooling" },
+      { "stepNumber": 4, "title": "Rehydrate and pitch the yeast", "detail": "Sanitise a glass measuring jug. Add 100 ml of warm water at 35-37°C — use plain water, not sugar water or wash liquid. Sprinkle the EC-1118 yeast onto the surface and let it sit completely undisturbed for 15 minutes. Stir gently until it forms a smooth slurry, then wait another 5 minutes until you see light foaming. Pour the yeast slurry into the cooled wash, stir gently for 30 seconds, seal the fermenter, and attach the airlock.", "timeHint": "~25 min" },
+      { "stepNumber": 5, "title": "Second Fermaid O dose (24h after pitch)", "detail": "24 hours after pitching: open the fermenter, weigh out your second 12 g of Fermaid O, and tip it directly into the wash. Give it a very gentle stir — it will foam up briefly as dissolved CO₂ is released. Reseal the fermenter.", "timeHint": "~5 min" },
+      { "stepNumber": 6, "title": "Third Fermaid O dose (48h after pitch)", "detail": "48 hours after pitching: repeat the same process. Add the final 12 g of Fermaid O, stir gently to degas the liquid, and reseal. This staggered protocol keeps the yeast healthy through the entire high-gravity ferment — no stalls, no off-flavours from stressed yeast.", "timeHint": "~5 min" },
+      { "stepNumber": 7, "title": "Ferment — low and slow", "detail": "Keep the fermenter in a location stable between 18°C and 22°C. Staying on the cooler side ensures a clean, neutral ethanol profile. Expect a steady, methodical fermentation — the high gravity combined with organic nutrients means the yeast works at its own pace. It will take roughly 10 to 14 days to ferment fully dry.", "timeHint": "10-14 days" },
+      { "stepNumber": 8, "title": "Check for completion", "detail": "When the airlock stops bubbling, check with a hydrometer. Once the specific gravity reads at or below 0.990 SG and holds that reading for two consecutive days, the wash is finished, dry, and ready to settle before distilling.", "timeHint": "2 days" }
+    ],
+    "tips": [
+      "EC-1118 is a killer strain — it produces a toxin that suppresses wild yeasts. This is a feature: fewer infections.",
+      "Don't skip the rehydration step. Dry-pitching EC-1118 kills up to 50% of the viable cells. That 15-minute soak in warm water makes a real difference, especially at this gravity.",
+      "Starting gravity with 7 kg dextrose in 25 L should read around 1.105-1.110. Finish at 0.990 or below.",
+      "This wash makes an excellent base for gin — the champagne yeast leaves almost no character behind, so your botanicals shine through.",
+      "EC-1118 flocculates well and drops out naturally. Cold-crashing for 2-3 days before racking gives a near crystal-clear wash."
+    ]
+  },
+  {
+    "id": "turbo-8",
+    "name": "Turbo 8 Dextrose Wash",
+    "description": "The workhorse wash. Turbo 8 yeast is a high-alcohol, fast-fermenting strain designed for 8 kg of dextrose in a 25 L wash. It includes built-in nutrients, pH buffers, and clearing agents. Ferments clean in 24-48 hours at room temperature — ideal for neutral spirit production with a reflux still.",
+    "targetVolume": "25 L",
+    "estimatedAbv": "~18-20%",
+    "fermentationTime": "24-48 hours (plus 1-2 days clearing)",
+    "fermentationTemp": "18-25°C (64-77°F)",
+    "expectedFG": 0.990,
+    "ingredients": [
+      { "name": "Dextrose (glucose)", "amount": "8 kg" },
+      { "name": "Turbo 8 yeast sachet", "amount": "1 pack (for 25 L)", "notes": "Already contains nutrients, pH buffer, and clearing agents" },
+      { "name": "Water (dechlorinated, lukewarm)", "amount": "to 25 L total", "notes": "Start at ~30°C so the yeast kicks off fast" }
+    ],
+    "instructions": [
+      { "stepNumber": 1, "title": "Sanitise everything", "detail": "Clean and sanitise your fermenter, lid, airlock, mixing spoon, and hydrometer. Turbo yeasts work fast — but so do infections.", "timeHint": "" },
+      { "stepNumber": 2, "title": "Dissolve the dextrose", "detail": "Pour 8 kg of dextrose into the fermenter. Add ~10 L of hot tap water (not boiling — about 50°C is perfect). Stir until the dextrose is fully dissolved and the water runs clear. Undissolved dextrose at the bottom means a stuck ferment.", "timeHint": "~10 min" },
+      { "stepNumber": 3, "title": "Top up to 25 L", "detail": "Top up with cool dechlorinated water to the 25 L mark, aiming for an overall temperature of 25-30°C. Stir again to mix thoroughly. Too hot (>35°C) kills the yeast — if in doubt, wait and let it cool.", "timeHint": "~5 min" },
+      { "stepNumber": 4, "title": "Pitch the Turbo 8", "detail": "Open the Turbo 8 sachet and sprinkle the yeast evenly across the surface of the wash. Do not stir. Let it sit for 5 minutes, then stir gently to incorporate. Seal the lid and fit the airlock.", "timeHint": "~5 min" },
+      { "stepNumber": 5, "title": "Ferment — go fast", "detail": "Place the fermenter in a spot that stays 18-25°C. Within 2-4 hours the airlock should be bubbling vigorously. Fermentation will peak around 12-24 hours and finish by 36-48 hours. The airlock will slow to a stop and the wash will taste dry and slightly tart.", "timeHint": "24-48 hrs" },
+      { "stepNumber": 6, "title": "Degas and clear", "detail": "Turbo 8 includes a clearing agent — stir the wash vigorously for 2-3 minutes to drive off dissolved CO₂ (degassing), then let it sit undisturbed. The clearing agents will pull yeast and solids to the bottom over the next 24-48 hours.", "timeHint": "1-2 days" },
+      { "stepNumber": 7, "title": "Rack off the sediment", "detail": "Siphon the clear wash into your still, leaving the thick yeast sediment behind. A clean wash means a cleaner distillate. Don't be greedy — that last cloudy litre isn't worth the off-flavours it'll carry into your spirit.", "timeHint": "~10 min" }
+    ],
+    "tips": [
+      "Check your starting gravity if you have a hydrometer — 8 kg dextrose in 25 L should read around 1.120-1.130. Finish gravity should be under 1.000.",
+      "Ferment in a room with stable temperature. Big temperature swings stress turbo yeast and produce off-flavours.",
+      "Turbo 8 washes benefit from carbon filtering after distillation. Run through an activated carbon filter for a genuinely neutral spirit.",
+      "Don't try to stretch the yeast to more than 8 kg of dextrose — it's already at the limit. More dextrose won't ferment and will leave a sweet, stuck wash.",
+      "After racking, you can freeze-distill the leftover yeast slurry to recover trapped alcohol — or just compost it."
+    ]
+  },
+  {
+    "id": "rum-wash",
+    "name": "Rum Wash (Molasses)",
+    "description": "A traditional rum wash using blackstrap molasses and brown sugar. Rich, earthy flavour that carries beautifully through a pot still. Great for white rum, spiced rum, or oak-aged dark rum.",
+    "targetVolume": "25 L",
+    "estimatedAbv": "~8-10%",
+    "fermentationTime": "7-14 days",
+    "fermentationTemp": "25-32°C (77-90°F)",
+    "expectedFG": 1.000,
+    "ingredients": [
+      { "name": "Blackstrap molasses", "amount": "3 L", "notes": "Unsulphured — avoid 'fancy' molasses, you want the dark stuff" },
+      { "name": "Brown sugar (or raw sugar)", "amount": "3 kg", "notes": "Adds fermentables + flavour" },
+      { "name": "Yeast nutrient (DAP)", "amount": "1 tsp" },
+      { "name": "Epsom salts", "amount": "1 tsp" },
+      { "name": "Citric acid (or juice of 2 lemons)", "amount": "1 tsp" },
+      { "name": "Baker's yeast or rum yeast", "amount": "50 g" },
+      { "name": "Water (dechlorinated)", "amount": "to 25 L total" }
+    ],
+    "instructions": [
+      { "stepNumber": 1, "title": "Sanitise", "detail": "Clean and sanitise the fermenter and all tools." },
+      { "stepNumber": 2, "title": "Dissolve sugars", "detail": "Heat ~5 L of water in a large pot. Add molasses and brown sugar. Stir while heating (don't boil — just hot enough to dissolve). Molasses is thick; be patient.", "timeHint": "~20 min" },
+      { "stepNumber": 3, "title": "Add nutrients", "detail": "Stir in the yeast nutrient, Epsom salts, and citric acid until dissolved." },
+      { "stepNumber": 4, "title": "Fill fermenter", "detail": "Pour the hot wash into the fermenter and top up with cool water to 25 L. Stir vigorously to aerate and mix. Check temperature before pitching yeast.", "timeHint": "~10 min + cooling" },
+      { "stepNumber": 5, "title": "Pitch yeast", "detail": "Sprinkle 50 g yeast over the surface. Stir in gently. Seal and fit airlock. Rum washes foam up — leave headspace or use a blow-off tube for the first 48h.", "timeHint": "~5 min" },
+      { "stepNumber": 6, "title": "Ferment warm", "detail": "Rum yeast loves heat — 28-32°C is ideal. The wash will foam vigorously for the first 2-3 days, then settle. Total fermentation usually finishes in 7-10 days.", "timeHint": "7-14 days" },
+      { "stepNumber": 7, "title": "Settle", "detail": "Let the wash settle for 2-3 days after fermentation. Molasses washes stay cloudy — that's fine. Avoid transferring heavy sediment into the still.", "timeHint": "2-3 days" }
+    ],
+    "tips": [
+      "Dunder: save some backset (the liquid left in the still after a rum run) and add it to the next wash for deeper flavour.",
+      "Rum washes are prone to infections — but a 'wild' infection can add wonderful esters. Don't panic if it smells funky.",
+      "Use a pot still and do a strip run + spirit run for the best rum flavour.",
+      "Age on toasted oak at 60-65% ABV for a beautiful gold rum."
+    ]
+  }
+]
