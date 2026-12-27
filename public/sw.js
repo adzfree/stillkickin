@@ -73,7 +73,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// ── Fetch: stale-while-revalidate ───────────────
+// ── Fetch: network-first for navigation, stale-while-revalidate for assets ──
 
 self.addEventListener('fetch', (event) => {
   if (!Array.isArray(PRECACHE_URLS)) return;
@@ -81,6 +81,28 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/__vite')) return;
+
+  // Navigation requests (HTML shell): network-first so new deploys appear on
+  // the first open when online, falling back to cache offline.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) => {
+        return fetchWithTimeout(event.request)
+          .then((response) => {
+            if (response && response.status === 200) {
+              cache.put(event.request, cleanResponse(response.clone()));
+            }
+            return response;
+          })
+          .catch(() =>
+            cache.match(event.request)
+              .then((cached) => cached || cache.match('/'))
+              .then((cached) => (cached ? cleanResponse(cached) : undefined))
+          );
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) => {

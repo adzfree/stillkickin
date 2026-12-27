@@ -1042,10 +1042,25 @@ function attachFermentEvents(recipeId, recipe) {
 
 router.start();
 
-// Register service worker for offline support
+// Register service worker for offline support + automatic update pickup
 if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
+    navigator.serviceWorker.register('/sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          reg.update().catch(() => {});
+        }
+      });
+    }).catch((err) => {
       // Offline support is the point of this app. A registration failure
       // means the user silently loses it, so say so out loud.
       console.error('Service worker registration failed:', err);
