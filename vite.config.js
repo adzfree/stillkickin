@@ -12,48 +12,33 @@ const CERT_FILE = 'certs/cert.pem';
 const KEY_FILE = 'certs/key.pem';
 
 /**
- * The dev and preview servers run over HTTPS because the service worker
- * only registers in a secure context.  localhost counts as secure on its
- * own, but a phone on the LAN does not, so it needs a certificate the
- * device already trusts.
+ * The dev and preview servers use HTTPS when local mkcert certificates are
+ * present (needed for service worker registration on a phone over LAN).
  *
- * Missing certificates are a hard error with instructions.  Set
- * PLAIN_HTTP=1 to opt out deliberately for localhost-only work.
+ * When certificates are absent (for example in hosted cloud previews such as
+ * Google AI Studio, where TLS is terminated at the proxy) or PLAIN_HTTP=1 is
+ * set, Vite falls back to plain HTTP.
  */
 function resolveHttps() {
   if (process.env.PLAIN_HTTP === '1') {
     console.warn(
       '\n  PLAIN_HTTP=1: serving over HTTP.\n' +
-        '  Fine for localhost.  Phones on the LAN will refuse to\n' +
-        '  register the service worker.  See README.md.\n'
+        '  Fine for localhost or hosted HTTPS previews. Phones on a local LAN\n' +
+        '  need mkcert certificates to register the service worker. See README.md.\n'
     );
     return undefined;
   }
 
   const missing = [CERT_FILE, KEY_FILE].filter((f) => !existsSync(f));
   if (missing.length > 0) {
-    throw new Error(
-      [
-        '',
-        'Missing dev TLS certificate files: ' + missing.join(', '),
-        '',
-        'The dev and preview servers use HTTPS because the service worker',
-        'only registers in a secure context.  A phone on the LAN needs a',
-        'certificate it already trusts.',
-        '',
-        'Generate them with mkcert:',
-        '',
-        '  mkcert -install',
-        '  mkcert <your-LAN-IP> localhost 127.0.0.1',
-        '  mkdir -p certs',
-        '  mv "<your-LAN-IP>+2.pem" certs/cert.pem',
-        '  mv "<your-LAN-IP>+2-key.pem" certs/key.pem',
-        '',
-        'Or run with PLAIN_HTTP=1 for localhost-only work.',
-        'See README.md, section "Dev certificates".',
-        '',
-      ].join('\n')
+    console.warn(
+      '\n  No local TLS certificates found (' +
+        missing.join(', ') +
+        '): falling back to HTTP.\n' +
+        '  Fine for localhost and hosted HTTPS previews (e.g. Google AI Studio).\n' +
+        '  For direct LAN phone testing, generate mkcert certs (see README.md).\n'
     );
+    return undefined;
   }
 
   return {
@@ -146,13 +131,15 @@ export default defineConfig(({ command }) => {
       emptyOutDir: true,
     },
     server: {
-      port: 3000,
-      strictPort: true,
+      host: '0.0.0.0',
+      port: Number(process.env.PORT) || 3000,
+      allowedHosts: true,
       https,
     },
     preview: {
-      port: 4173,
-      strictPort: true,
+      host: '0.0.0.0',
+      port: Number(process.env.PORT) || 4173,
+      allowedHosts: true,
       https,
     },
   };

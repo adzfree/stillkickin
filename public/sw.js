@@ -47,10 +47,11 @@ function cleanResponse(response) {
 // ── Install: pre-cache core assets ──────────────
 
 self.addEventListener('install', (event) => {
+  const urls = Array.isArray(PRECACHE_URLS) ? PRECACHE_URLS : [];
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
       return Promise.allSettled(
-        PRECACHE_URLS.map((url) =>
+        urls.map((url) =>
           cache.add(url).catch((err) => {
             console.warn('SW pre-cache miss:', url, err.message);
           })
@@ -75,6 +76,7 @@ self.addEventListener('activate', (event) => {
 // ── Fetch: stale-while-revalidate ───────────────
 
 self.addEventListener('fetch', (event) => {
+  if (!Array.isArray(PRECACHE_URLS)) return;
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
   if (url.origin !== self.location.origin) return;
