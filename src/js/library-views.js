@@ -14,12 +14,26 @@ function h(str) {
 export function renderLibraryPage({
   activeTab,
   user,
-  recipes,
-  setups,
+  builtinRecipes = [],
+  builtinSetups = [],
+  recipes = [],
+  setups = [],
   loading,
   offlineError,
   query,
 }) {
+  const builtinRecipeIds = new Set(builtinRecipes.map(r => r.id));
+  const allRecipes = [
+    ...builtinRecipes.map(r => ({ ...r, _builtin: true })),
+    ...recipes.filter(r => !builtinRecipeIds.has(r.id)),
+  ];
+
+  const builtinSetupIds = new Set(builtinSetups.map(s => s.id));
+  const allSetups = [
+    ...builtinSetups.map(s => ({ ...s, _builtin: true })),
+    ...setups.filter(s => !builtinSetupIds.has(s.id)),
+  ];
+
   const authBar = user
     ? `
       <div class="lib-auth-bar">
@@ -32,7 +46,7 @@ export function renderLibraryPage({
     : `
       <div class="lib-auth-bar">
         <div class="lib-auth-info">
-          <span>Browse &amp; download freely. Sign in to add or edit your own.</span>
+          <span>Browse &amp; install freely. Sign in to add or edit your own.</span>
         </div>
         <button class="lib-btn lib-btn-primary" data-action="lib-signin">Sign in with Google</button>
       </div>`;
@@ -41,10 +55,10 @@ export function renderLibraryPage({
     <div class="lib-controls">
       <div class="lib-subtabs">
         <button class="lib-subtab ${activeTab === 'recipes' ? 'active' : ''}" data-action="lib-tab" data-tab="recipes">
-          Recipes (${recipes.length})
+          Recipes (${allRecipes.length})
         </button>
         <button class="lib-subtab ${activeTab === 'setups' ? 'active' : ''}" data-action="lib-tab" data-tab="setups">
-          Setups (${setups.length})
+          Setups (${allSetups.length})
         </button>
       </div>
       ${user ? `
@@ -58,24 +72,24 @@ export function renderLibraryPage({
     </div>`;
 
   const offlineBanner = offlineError
-    ? `<div class="lib-offline-banner">⚠ Offline or unable to reach library (${h(offlineError)}). Your downloaded recipes &amp; setups remain available in Washes and Run Setup.</div>`
+    ? `<div class="lib-offline-banner">⚠ Offline or unable to reach community library (${h(offlineError)}). Showing built-in items; your installed recipes &amp; setups remain available offline.</div>`
     : '';
 
-  let content = '';
-  if (loading) {
-    content = `<div class="empty-state"><p>Loading community library…</p></div>`;
-  } else if (activeTab === 'recipes') {
-    content = renderCommunityRecipes(recipes, user, query);
-  } else {
-    content = renderCommunitySetups(setups, user, query);
-  }
+  const loadingNote = loading
+    ? `<p class="lib-loading-note">Syncing community library…</p>`
+    : '';
+
+  const content = activeTab === 'recipes'
+    ? renderCommunityRecipes(allRecipes, user, query)
+    : renderCommunitySetups(allSetups, user, query);
 
   return `
-    <h1 class="page-title">Community Library</h1>
-    <p class="page-subtitle">Download recipes &amp; still setups to your device for offline use.</p>
+    <h1 class="page-title">Library</h1>
+    <p class="page-subtitle">Built-in &amp; community wash recipes and still setups. Install what you want for offline use.</p>
     ${authBar}
     ${offlineBanner}
     ${subTabs}
+    ${loadingNote}
     ${content}`;
 }
 
@@ -101,13 +115,18 @@ function renderCommunityRecipes(recipes, user, query) {
   }
 
   const cards = filtered.map(r => {
-    const saved = isRecipeSaved(r.id);
-    const isMine = user && r.authorUid === user.uid;
+    const isBuiltin = Boolean(r._builtin);
+    const installed = isBuiltin || isRecipeSaved(r.id);
+    const isMine = !isBuiltin && user && r.authorUid === user.uid;
+    const authorText = isBuiltin ? 'Built-in' : `by ${h(r.authorName || 'Distiller')}`;
+    const installedPill = installed
+      ? `<span class="lib-installed-pill">✓ Installed</span>`
+      : '';
     return `
-      <div class="lib-card">
+      <div class="lib-card ${installed ? 'lib-card-installed' : ''}">
         <div class="lib-card-head">
-          <h2>${h(r.name)}</h2>
-          <span class="lib-author">by ${h(r.authorName || 'Distiller')}</span>
+          <h2>${h(r.name)} ${installedPill}</h2>
+          <span class="lib-author">${authorText}</span>
         </div>
         ${r.description ? `<p class="lib-desc">${h(r.description)}</p>` : ''}
         <div class="recipe-stats">
@@ -116,9 +135,13 @@ function renderCommunityRecipes(recipes, user, query) {
           <div class="stat">Ferment: <span>${h(r.fermentationTime || '—')}</span></div>
         </div>
         <div class="lib-card-actions">
-          ${saved
-            ? `<button class="lib-btn lib-btn-saved" data-action="lib-remove-recipe" data-id="${h(r.id)}">✓ Saved on device (remove)</button>`
-            : `<button class="lib-btn lib-btn-primary" data-action="lib-save-recipe" data-id="${h(r.id)}">↓ Save to device</button>`}
+          ${installed ? `<a href="#/recipe/${h(r.id)}" class="lib-btn lib-btn-ghost">Open</a>` : ''}
+          ${!isBuiltin && !installed
+            ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-recipe" data-id="${h(r.id)}">↓ Install to device</button>`
+            : ''}
+          ${!isBuiltin && installed
+            ? `<button class="lib-btn lib-btn-ghost" data-action="lib-remove-recipe" data-id="${h(r.id)}">Uninstall</button>`
+            : ''}
           ${isMine ? `
             <a href="#/library/recipe/${h(r.id)}/edit" class="lib-btn lib-btn-ghost">Edit</a>
             <button class="lib-btn lib-btn-danger" data-action="lib-delete-recipe" data-id="${h(r.id)}">Delete</button>
@@ -141,26 +164,37 @@ function renderCommunitySetups(setups, user, query) {
   }
 
   const cards = filtered.map(s => {
-    const saved = isSetupSaved(s.id);
-    const isMine = user && s.authorUid === user.uid;
+    const isBuiltin = Boolean(s._builtin);
+    const installed = isBuiltin || isSetupSaved(s.id);
+    const isMine = !isBuiltin && user && s.authorUid === user.uid;
     const stepCount = Array.isArray(s.steps) ? s.steps.length : 0;
     const platesLabel = s.hasPlates ? `${s.hasPlates} plate${s.hasPlates === 1 ? '' : 's'}` : 'Pot / No plates';
+    const authorText = isBuiltin ? 'Built-in' : `by ${h(s.authorName || 'Distiller')}`;
+    const installedPill = installed
+      ? `<span class="lib-installed-pill">✓ Installed</span>`
+      : '';
+    const desc = s.description || (isBuiltin
+      ? 'Built-in still profile with 2 elements, voltage controller, sight glass, and MKII temperature cut-off.'
+      : '');
     return `
-      <div class="lib-card">
+      <div class="lib-card ${installed ? 'lib-card-installed' : ''}">
         <div class="lib-card-head">
-          <h2>${h(s.name)}</h2>
-          <span class="lib-author">by ${h(s.authorName || 'Distiller')}</span>
+          <h2>${h(s.name)} ${installedPill}</h2>
+          <span class="lib-author">${authorText}</span>
         </div>
-        ${s.description ? `<p class="lib-desc">${h(s.description)}</p>` : ''}
+        ${desc ? `<p class="lib-desc">${h(desc)}</p>` : ''}
         <div class="recipe-stats">
           <div class="stat">Config: <span>${h(platesLabel)}</span></div>
           <div class="stat">Cut-off: <span>${h(s.defaultCutoffTemp ?? '—')}°C</span></div>
           <div class="stat">Steps: <span>${stepCount}</span></div>
         </div>
         <div class="lib-card-actions">
-          ${saved
-            ? `<button class="lib-btn lib-btn-saved" data-action="lib-remove-setup" data-id="${h(s.id)}">✓ Saved on device (remove)</button>`
-            : `<button class="lib-btn lib-btn-primary" data-action="lib-save-setup" data-id="${h(s.id)}">↓ Save to device</button>`}
+          ${!isBuiltin && !installed
+            ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-setup" data-id="${h(s.id)}">↓ Install to device</button>`
+            : ''}
+          ${!isBuiltin && installed
+            ? `<button class="lib-btn lib-btn-ghost" data-action="lib-remove-setup" data-id="${h(s.id)}">Uninstall</button>`
+            : ''}
           ${isMine ? `
             <a href="#/library/setup/${h(s.id)}/edit" class="lib-btn lib-btn-ghost">Edit</a>
             <button class="lib-btn lib-btn-danger" data-action="lib-delete-setup" data-id="${h(s.id)}">Delete</button>

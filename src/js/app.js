@@ -446,6 +446,8 @@ router.on('/library', async () => {
     main.innerHTML = renderNavTabs('library') + renderLibraryPage({
       activeTab: libraryState.activeTab,
       user,
+      builtinRecipes: builtinRecipes || [],
+      builtinSetups: Object.values(EQUIPMENT_PROFILES),
       recipes: libraryState.recipes,
       setups: libraryState.setups,
       loading,
@@ -457,6 +459,11 @@ router.on('/library', async () => {
   const refreshData = async () => {
     loading = true;
     offlineError = '';
+    try {
+      await loadRecipes();
+    } catch (_) {
+      // Built-in recipes failed to load; continue with Firestore fetch
+    }
     render();
     try {
       const [r, s] = await Promise.all([
