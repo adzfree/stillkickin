@@ -111,6 +111,9 @@ export function saveSetupLocally(setup) {
     id: setup.id,
     name: setup.name || 'Untitled setup',
     description: setup.description || '',
+    context: setup.context && typeof setup.context === 'object' ? { ...setup.context } : {},
+    checklist: Array.isArray(setup.checklist) ? setup.checklist : [],
+    notes: Array.isArray(setup.notes) ? setup.notes : [],
     elements: setup.elements || { heatUp: 1, run: 1 },
     hasVoltageController: Boolean(setup.hasVoltageController),
     hasTempCutoff: Boolean(setup.hasTempCutoff),
@@ -149,6 +152,9 @@ export function normalizeSetup(raw) {
   const steps = Array.isArray(raw.steps) && raw.steps.length ? raw.steps : DEFAULT_POT_STEPS;
   return {
     ...raw,
+    context: raw.context && typeof raw.context === 'object' ? raw.context : {},
+    checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
+    notes: Array.isArray(raw.notes) ? raw.notes : [],
     elements: raw.elements || { heatUp: 1, run: 1 },
     defaultCutoffTemp: typeof raw.defaultCutoffTemp === 'number' ? raw.defaultCutoffTemp : 78.8,
     defaultPowerProfile: raw.defaultPowerProfile || {
@@ -164,7 +170,34 @@ export function normalizeSetup(raw) {
   };
 }
 
-// ── Setup starter templates ─────────────────────
+// ── Setup starter templates & context options ───
+
+export const STILL_TYPE_OPTIONS = [
+  'Pot still',
+  'Reflux',
+  'Plated / Reflux',
+  'Air Still',
+  'Hybrid',
+];
+
+export const RUN_TYPE_OPTIONS = [
+  'Spirit run',
+  'Stripping run',
+  'Single-pass neutral',
+  'Gin / Botanical',
+];
+
+export const SUPERVISION_OPTIONS = [
+  'Fully attended',
+  'Auto cut-off / unattended hearts',
+];
+
+export const DEFAULT_POT_CHECKLIST = [
+  'Boiler charged with cleared wash',
+  'Still column / lid clamped and sealed',
+  'Cooling water lines connected and tested',
+  'Collection jars clean and ready',
+];
 
 export const DEFAULT_POT_STEPS = [
   { id: 'heatup',    label: 'Heat-up',   attended: true, hasTracker: false, hasTimer: false },
@@ -292,6 +325,25 @@ export async function deleteCommunityRecipe(id) {
   await deleteDoc(doc(db, 'recipes', id));
 }
 
+function sanitizeContext(ctx) {
+  if (!ctx || typeof ctx !== 'object') return {};
+  const cleanStr = (v, max = 120) => String(v || '').trim().slice(0, max);
+  const out = {};
+  const fields = [
+    'stillType', 'runType', 'targetOutput', 'boilerSize', 'runTime',
+    'supervision', 'heatSource', 'packing', 'cooling',
+    'probePlacement', 'cutoffController',
+  ];
+  for (const k of fields) {
+    const val = cleanStr(ctx[k]);
+    if (val) out[k] = val;
+  }
+  if (typeof ctx.hasGinBasket === 'boolean') {
+    out.hasGinBasket = ctx.hasGinBasket;
+  }
+  return out;
+}
+
 function sanitizeSetupPayload(data, user, id) {
   const cutoff = Number(data.defaultCutoffTemp);
   const plates = Number(data.hasPlates);
@@ -299,6 +351,13 @@ function sanitizeSetupPayload(data, user, id) {
     id,
     name: String(data.name || '').trim().slice(0, 200),
     description: String(data.description || '').trim().slice(0, 5000),
+    context: sanitizeContext(data.context),
+    checklist: Array.isArray(data.checklist)
+      ? data.checklist.map(s => String(s || '').trim().slice(0, 200)).filter(Boolean).slice(0, 30)
+      : [],
+    notes: Array.isArray(data.notes)
+      ? data.notes.map(s => String(s || '').trim().slice(0, 500)).filter(Boolean).slice(0, 30)
+      : [],
     elements: {
       heatUp: Math.max(1, Math.min(10, Number(data.elements?.heatUp) || 1)),
       run: Math.max(1, Math.min(10, Number(data.elements?.run) || 1)),

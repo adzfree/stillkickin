@@ -2,6 +2,7 @@
  * Distillation screen rendering.
  */
 import { getProfile, getActiveRun, getAllProfiles } from './distill.js';
+import { DEFAULT_POT_CHECKLIST } from './library.js';
 
 function h(str) {
   const div = document.createElement('div');
@@ -307,6 +308,15 @@ function renderCollectorTracker(run, step) {
 
 // ── Setup edit page ────────────────────────────
 
+export function renderEquipmentChecklist(profile) {
+  const items = Array.isArray(profile?.checklist) && profile.checklist.length
+    ? profile.checklist
+    : DEFAULT_POT_CHECKLIST;
+  return items
+    .map(item => `<label class="ds-check-item"><input type="checkbox" /> ${h(item)}</label>`)
+    .join('');
+}
+
 export function renderSetupPage(run) {
   const volume = Math.round(run.phases.foreshots.targetMl / 4);
   const profile = getProfile(run);
@@ -343,13 +353,8 @@ export function renderSetupPage(run) {
 
         <div class="ds-card">
           <h3>Equipment checklist</h3>
-          <div class="ds-checklist">
-            <label class="ds-check-item"><input type="checkbox" /> Wash loaded into 30L DigiBoil</label>
-            <label class="ds-check-item"><input type="checkbox" /> 2 bubble plates installed</label>
-            <label class="ds-check-item"><input type="checkbox" /> Sight glass clean</label>
-            <label class="ds-check-item"><input type="checkbox" /> MKII probe seated at column top</label>
-            <label class="ds-check-item"><input type="checkbox" /> Cooling pump connected to IBC</label>
-            <label class="ds-check-item"><input type="checkbox" /> Voltage controller connected</label>
+          <div class="ds-checklist" id="ds-setup-checklist">
+            ${renderEquipmentChecklist(profile)}
           </div>
         </div>
 

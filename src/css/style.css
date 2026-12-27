@@ -1864,3 +1864,97 @@ body {
   color: var(--color-text-muted);
   margin-bottom: 10px;
 }
+
+/* ── Setup context chips, detail & progressive form ── */
+
+.lib-search-row {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lib-filter-select {
+  min-width: 150px;
+}
+
+.lib-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lib-chip {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-surface-variant);
+  color: var(--color-text);
+  border: 1px solid var(--color-divider);
+}
+
+.lib-chip-warn {
+  background: rgba(255, 179, 0, 0.14);
+  color: var(--amber-200);
+  border-color: rgba(255, 179, 0, 0.35);
+}
+
+.lib-safety-banner {
+  padding: 12px 14px;
+  margin: 14px 0;
+  background: rgba(255, 179, 0, 0.12);
+  border: 1px solid rgba(255, 179, 0, 0.4);
+  border-radius: var(--radius-md);
+  color: var(--amber-200);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.lib-specs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.lib-spec-item {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-spec-label {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.lib-spec-val {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.lib-advanced {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.lib-advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-primary);
+  font-size: 0.95rem;
+  user-select: none;
+}
+
+.lib-advanced-body {
+  margin-top: 14px;
+}

@@ -2,8 +2,8 @@ import { Router } from './router.js';
 import { renderList, renderDetail, renderNotFound, renderFermentBar, renderStartButton } from './views.js';
 import { getTrackableIngredients, loadState, saveState, renderTracker, attachTrackerEvents } from './tracker.js';
 import { getActiveFerment, startFerment, stopFerment, logTemp, logGravity, markNutrientDone, getProgress, getOverdueNutrients, shareCalendarFile, parseFermentDays } from './ferment.js';
-import { getActiveRun, createRun, startRun, advanceStep, previousStep, setAmbientTemp, setCutoffTemp, setPower, addForeshotsMl, addHeadsJar, addSnapshot, startUnattended, completeRun, deleteRun, deleteArchivedRun, getProfile, getArchivedRuns, EQUIPMENT_PROFILES } from './distill.js';
-import { renderDistillScreen, renderDistillBottom, renderRunsList, renderSetupPage } from './distill-views.js';
+import { getActiveRun, createRun, startRun, advanceStep, previousStep, setAmbientTemp, setCutoffTemp, setPower, addForeshotsMl, addHeadsJar, addSnapshot, startUnattended, completeRun, deleteRun, deleteArchivedRun, getProfile, getAllProfiles, getArchivedRuns, EQUIPMENT_PROFILES } from './distill.js';
+import { renderDistillScreen, renderDistillBottom, renderRunsList, renderSetupPage, renderEquipmentChecklist } from './distill-views.js';
 import { renderCalculator, attachCalculatorEvents } from './calculator-views.js';
 import {
   getCurrentUser,
@@ -13,6 +13,7 @@ import {
   getSavedRecipes,
   saveRecipeLocally,
   removeSavedRecipe,
+  isSetupSaved,
   saveSetupLocally,
   removeSavedSetup,
   fetchCommunityRecipes,
@@ -28,6 +29,7 @@ import {
 } from './library.js';
 import {
   renderLibraryPage,
+  renderSetupDetail,
   renderRecipeForm,
   parseRecipeForm,
   renderSetupForm,
@@ -264,6 +266,21 @@ router.on('/recipe/:id', async (params) => {
 
 // ── Distillation routes ────────────────────────
 
+function attachEquipmentChangeSync() {
+  const select = document.getElementById('ds-setup-equipment');
+  if (!select) return;
+  select.addEventListener('change', () => {
+    const profile = getAllProfiles()[select.value];
+    if (!profile) return;
+    const checklistEl = document.getElementById('ds-setup-checklist');
+    if (checklistEl) checklistEl.innerHTML = renderEquipmentChecklist(profile);
+    const cutoffEl = document.getElementById('ds-setup-cutoff');
+    if (cutoffEl && profile.defaultCutoffTemp != null) cutoffEl.value = profile.defaultCutoffTemp;
+    const powerEl = document.getElementById('ds-setup-power');
+    if (powerEl && profile.defaultPowerProfile?.hearts != null) powerEl.value = profile.defaultPowerProfile.hearts;
+  });
+}
+
 router.on('/distill/new', () => {
   cleanupTracker();
   try {
@@ -278,6 +295,7 @@ router.on('/distill/new', () => {
     headerBack.classList.remove('hidden');
     headerBack.href = '#/runs';
     main.innerHTML = renderSetupPage(run);
+    attachEquipmentChangeSync();
     const saveBtn = document.getElementById('ds-setup-save');
     if (saveBtn) {
       saveBtn.addEventListener('click', () => {
@@ -316,6 +334,7 @@ router.on('/distill/:runId/setup', (params) => {
   headerBack.href = run._setupSaved ? '#/distill/' + run.id : '#/runs';
 
   main.innerHTML = renderSetupPage(run);
+  attachEquipmentChangeSync();
 
   const saveBtn = document.getElementById('ds-setup-save');
   if (saveBtn) {
@@ -429,6 +448,7 @@ const libraryState = {
   recipes: [],
   setups: [],
   query: '',
+  stillTypeFilter: '',
   loaded: false,
 };
 
@@ -453,6 +473,7 @@ router.on('/library', async () => {
       loading,
       offlineError,
       query: libraryState.query,
+      stillTypeFilter: libraryState.stillTypeFilter,
     });
   };
 
@@ -495,6 +516,13 @@ router.on('/library', async () => {
         input.focus();
         input.setSelectionRange(input.value.length, input.value.length);
       }
+    }
+  }, { signal: ac.signal });
+
+  main.addEventListener('change', (e) => {
+    if (e.target.id === 'lib-still-type') {
+      libraryState.stillTypeFilter = e.target.value;
+      render();
     }
   }, { signal: ac.signal });
 
@@ -636,6 +664,94 @@ async function mountRecipeEditor(existing) {
     }
   });
 }
+
+router.on('/setup/:id', async (params) => {
+  cleanupTracker();
+  headerTitle.textContent = 'Equipment Setup';
+  headerBack.classList.remove('hidden');
+  headerBack.href = '#/library';
+
+  const id = params.id;
+  const isBuiltin = Boolean(EQUIPMENT_PROFILES[id]);
+  let setup = getAllProfiles()[id] || libraryState.setups.find(s => s.id === id) || null;
+
+  if (!setup) {
+    main.innerHTML = `<div class="empty-state"><p>Loading setup…</p></div>`;
+    try {
+      setup = await fetchCommunitySetup(id);
+    } catch (err) {
+      main.innerHTML = `<div class="empty-state"><h2>Could not load setup</h2><p>${h(err?.message || err)}</p></div>`;
+      return;
+    }
+  }
+
+  if (!setup) {
+    main.innerHTML = renderNotFound();
+    return;
+  }
+
+  headerTitle.textContent = setup.name;
+  const ac = new AbortController();
+  let user = getCurrentUser();
+
+  const render = () => {
+    const installed = isBuiltin || isSetupSaved(id);
+    main.innerHTML = renderSetupDetail(setup, { user, installed, isBuiltin });
+  };
+
+  const unsubAuth = onAuthChange((nextUser) => {
+    user = nextUser;
+    if (!ac.signal.aborted) render();
+  });
+
+  main.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === 'setup-install') {
+      saveSetupLocally(setup);
+      render();
+      return;
+    }
+
+    if (action === 'setup-uninstall') {
+      removeSavedSetup(id);
+      render();
+      return;
+    }
+
+    if (action === 'setup-start-run') {
+      const runs = getArchivedRuns();
+      const lastVolume = runs.length > 0 && runs[0].phases?.foreshots?.targetMl
+        ? Math.round(runs[0].phases.foreshots.targetMl / 4)
+        : 25;
+      const run = createRun(null, new Date().toISOString().slice(0, 10), lastVolume, id);
+      startRun(run);
+      window.location.hash = '#/distill/' + run.id + '/setup';
+      return;
+    }
+
+    if (action === 'setup-delete') {
+      if (!confirm('Delete this setup from the public library?')) return;
+      try {
+        await deleteCommunitySetup(id);
+        removeSavedSetup(id);
+        libraryState.setups = libraryState.setups.filter(s => s.id !== id);
+        window.location.hash = '#/library';
+      } catch (err) {
+        alert('Could not delete setup: ' + (err?.message || err));
+      }
+    }
+  }, { signal: ac.signal });
+
+  trackerCleanup = () => {
+    ac.abort();
+    unsubAuth();
+  };
+
+  render();
+});
 
 router.on('/library/recipe/new', () => {
   mountRecipeEditor(null);
