@@ -8,6 +8,7 @@
     "fermentationTime": "10-14 days",
     "fermentationTemp": "18-22°C (64-72°F)",
     "expectedFG": 0.990,
+    "recommendedStillType": "Plated / Reflux",
     "ingredients": [
       { "name": "Dextrose (glucose)", "amount": "7.0 kg" },
       { "name": "Lalvin EC-1118 yeast", "amount": "2-3 sachets (10-15 g total)", "notes": "Champagne yeast — neutral, hardy, tolerates up to 18% ABV. Extra pitch rate for the high gravity." },
@@ -41,6 +42,7 @@
     "fermentationTime": "24-48 hours (plus 1-2 days clearing)",
     "fermentationTemp": "18-25°C (64-77°F)",
     "expectedFG": 0.990,
+    "recommendedStillType": "Plated / Reflux",
     "ingredients": [
       { "name": "Dextrose (glucose)", "amount": "8 kg" },
       { "name": "Turbo 8 yeast sachet", "amount": "1 pack (for 25 L)", "notes": "Already contains nutrients, pH buffer, and clearing agents" },
@@ -72,6 +74,7 @@
     "fermentationTime": "7-14 days",
     "fermentationTemp": "25-32°C (77-90°F)",
     "expectedFG": 1.000,
+    "recommendedStillType": "Pot still",
     "ingredients": [
       { "name": "Blackstrap molasses", "amount": "3 L", "notes": "Unsulphured — avoid 'fancy' molasses, you want the dark stuff" },
       { "name": "Brown sugar (or raw sugar)", "amount": "3 kg", "notes": "Adds fermentables + flavour" },

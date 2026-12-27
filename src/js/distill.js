@@ -6,7 +6,7 @@
  * To add a new setup, add an entry to EQUIPMENT_PROFILES.
  */
 
-import { getSavedSetups, normalizeSetup } from './library.js';
+import { getSavedSetups, normalizeSetup } from './library-local.js';
 
 const STORAGE_KEY = 'stillkickin-distill-run';
 const ARCHIVE_KEY = 'stillkickin-distill-runs';
@@ -256,13 +256,16 @@ export function addSnapshot(run, data) {
 }
 
 export function startUnattended(run) {
+  const profile = getProfile(run);
+  const idx = profile.steps.findIndex(s => s.unattended);
   run.unattendedStartedAt = new Date().toISOString();
-  run.currentStep = 5; // hearts step
+  if (idx !== -1) run.currentStep = idx;
   saveRun(run);
   return run;
 }
 
 export function completeRun(run, data) {
+  const profile = getProfile(run);
   run.finishedAt = new Date().toISOString();
   run.phases.hearts.totalMl = data.heartsMl || null;
   run.phases.hearts.cutoffActual = data.cutoffActual || null;
@@ -270,7 +273,7 @@ export function completeRun(run, data) {
   run.phases.hearts.quality = data.quality || null;
   run.phases.hearts.powerActual = data.powerActual || null;
   run.phases.hearts.note = data.note || '';
-  run.currentStep = 6; // postrun step
+  run.currentStep = Math.max(0, profile.steps.length - 1);
   archiveRun(run);
   saveRun(run);
   return run;

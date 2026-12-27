@@ -105,6 +105,7 @@ export function renderDetail(recipe, fermentState) {
         </div>
         <div class="detail-meta detail-meta-top">
           <div><strong>Ideal Temp</strong>${escapeHtml(recipe.fermentationTemp)}</div>
+          ${recipe.recommendedStillType ? `<div><strong>Best Still</strong>${escapeHtml(recipe.recommendedStillType)}</div>` : ''}
         </div>
       </div>
 

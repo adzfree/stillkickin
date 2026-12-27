@@ -6,27 +6,85 @@ import { getActiveRun, createRun, startRun, advanceStep, previousStep, setAmbien
 import { renderDistillScreen, renderDistillBottom, renderRunsList, renderSetupPage, renderEquipmentChecklist } from './distill-views.js';
 import { renderCalculator, attachCalculatorEvents } from './calculator-views.js';
 import {
-  getCurrentUser,
-  onAuthChange,
-  signInWithGoogle,
-  signOutUser,
   getSavedRecipes,
   saveRecipeLocally,
   removeSavedRecipe,
   isSetupSaved,
   saveSetupLocally,
   removeSavedSetup,
-  fetchCommunityRecipes,
-  fetchCommunityRecipe,
-  fetchCommunitySetups,
-  fetchCommunitySetup,
-  createCommunityRecipe,
-  updateCommunityRecipe,
-  deleteCommunityRecipe,
-  createCommunitySetup,
-  updateCommunitySetup,
-  deleteCommunitySetup,
-} from './library.js';
+  downloadBackupFile,
+  restoreBackupJson,
+  parseRawRecipeText,
+} from './library-local.js';
+
+let cloudPromise = null;
+function loadCloud() {
+  if (!cloudPromise) cloudPromise = import('./library.js');
+  return cloudPromise;
+}
+
+// ── Wake Lock & Audio Chime helpers (shed UX) ───
+
+let wakeLockSentinel = null;
+
+async function setWakeLock(enable) {
+  if (!('wakeLock' in navigator)) return false;
+  try {
+    if (enable) {
+      if (!wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => {
+          wakeLockSentinel = null;
+          updateWakeLockButton();
+        });
+      }
+      updateWakeLockButton();
+      return true;
+    } else if (wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+      updateWakeLockButton();
+    }
+  } catch (_) {
+    // Ignore wake lock rejection (e.g., low battery / background tab)
+  }
+  return false;
+}
+
+function updateWakeLockButton() {
+  const btn = document.getElementById('ds-wakelock-btn');
+  if (!btn) return;
+  if (!('wakeLock' in navigator)) {
+    btn.style.display = 'none';
+    return;
+  }
+  const active = Boolean(wakeLockSentinel);
+  btn.textContent = active ? '☀ Awake' : '☀ Wake';
+  btn.classList.toggle('ds-nav-btn-active', active);
+}
+
+function playTimerChime() {
+  try {
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.14, ctx.currentTime + i * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.16 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + i * 0.16);
+      osc.stop(ctx.currentTime + i * 0.16 + 0.36);
+    });
+  } catch (_) {
+    // Ignore audio errors if blocked
+  }
+}
 import {
   renderLibraryPage,
   renderSetupDetail,
@@ -156,21 +214,49 @@ router.on('/runs', async () => {
   const tabs = renderNavTabs('runs');
   main.innerHTML = tabs + renderRunsList(runs);
 
-  // Handle delete-run clicks (button inside <a>, stop navigation)
-  const onDeleteClick = (e) => {
-    const btn = e.target.closest('[data-action="delete-run"]');
+  // Handle delete-run clicks + Backup / Restore
+  const ac = new AbortController();
+  main.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
     if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const runId = btn.dataset.runId;
-    if (runId && confirm('Delete this run?')) {
-      deleteArchivedRun(runId);
-      // Re-render directly — hash may not change if already on #/runs
-      main.innerHTML = tabs + renderRunsList(getArchivedRuns());
+    const action = btn.dataset.action;
+
+    if (action === 'delete-run') {
+      e.preventDefault();
+      e.stopPropagation();
+      const runId = btn.dataset.runId;
+      if (runId && confirm('Delete this run?')) {
+        deleteArchivedRun(runId);
+        main.innerHTML = tabs + renderRunsList(getArchivedRuns());
+      }
+      return;
     }
-  };
-  main.addEventListener('click', onDeleteClick);
-  trackerCleanup = () => main.removeEventListener('click', onDeleteClick);
+
+    if (action === 'export-backup') {
+      downloadBackupFile();
+    }
+  }, { signal: ac.signal });
+
+  main.addEventListener('change', async (e) => {
+    if (e.target.id !== 'sk-restore-input') return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (!confirm('Restore this backup? Current local ferments, runs, and installed library items will be overwritten.')) {
+        e.target.value = '';
+        return;
+      }
+      const count = restoreBackupJson(text);
+      alert(`Restored ${count} data section${count === 1 ? '' : 's'}. Reloading StillKickin…`);
+      window.location.reload();
+    } catch (err) {
+      alert('Restore failed: ' + (err?.message || err));
+      e.target.value = '';
+    }
+  }, { signal: ac.signal });
+
+  trackerCleanup = () => ac.abort();
 
   main.classList.add('fade-in');
   main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
@@ -268,17 +354,63 @@ router.on('/recipe/:id', async (params) => {
 
 function attachEquipmentChangeSync() {
   const select = document.getElementById('ds-setup-equipment');
-  if (!select) return;
-  select.addEventListener('change', () => {
-    const profile = getAllProfiles()[select.value];
-    if (!profile) return;
-    const checklistEl = document.getElementById('ds-setup-checklist');
-    if (checklistEl) checklistEl.innerHTML = renderEquipmentChecklist(profile);
-    const cutoffEl = document.getElementById('ds-setup-cutoff');
-    if (cutoffEl && profile.defaultCutoffTemp != null) cutoffEl.value = profile.defaultCutoffTemp;
-    const powerEl = document.getElementById('ds-setup-power');
-    if (powerEl && profile.defaultPowerProfile?.hearts != null) powerEl.value = profile.defaultPowerProfile.hearts;
-  });
+  if (select) {
+    select.addEventListener('change', () => {
+      const profile = getAllProfiles()[select.value];
+      if (!profile) return;
+      const checklistEl = document.getElementById('ds-setup-checklist');
+      if (checklistEl) checklistEl.innerHTML = renderEquipmentChecklist(profile);
+      const cutoffEl = document.getElementById('ds-setup-cutoff');
+      if (cutoffEl && profile.defaultCutoffTemp != null) cutoffEl.value = profile.defaultCutoffTemp;
+      const powerEl = document.getElementById('ds-setup-power');
+      if (powerEl && profile.defaultPowerProfile?.hearts != null) powerEl.value = profile.defaultPowerProfile.hearts;
+    });
+  }
+
+  const modeSel = document.getElementById('ds-setup-mode');
+  const sourceRow = document.getElementById('ds-source-strip-row');
+  const sourceSel = document.getElementById('ds-setup-source-strip');
+  if (modeSel && sourceRow) {
+    modeSel.addEventListener('change', () => {
+      sourceRow.classList.toggle('hidden', modeSel.value !== 'spirit');
+    });
+  }
+  if (sourceSel) {
+    sourceSel.addEventListener('change', () => {
+      const stripRun = getArchivedRuns().find(r => r.id === sourceSel.value);
+      if (!stripRun) return;
+      const nameInput = document.getElementById('ds-setup-name');
+      if (nameInput) nameInput.value = `Low wines: ${stripRun.washName || 'Strip run'}`;
+      const volInput = document.getElementById('ds-setup-volume');
+      if (volInput && stripRun.phases?.hearts?.totalMl) {
+        volInput.value = Math.max(1, Math.round(stripRun.phases.hearts.totalMl / 1000));
+      }
+    });
+  }
+}
+
+function applySetupFormToRun(run) {
+  const name = document.getElementById('ds-setup-name')?.value?.trim() || run.washName;
+  const volume = parseInt(document.getElementById('ds-setup-volume')?.value) || 25;
+  const equipment = document.getElementById('ds-setup-equipment')?.value || run.equipment;
+  const runMode = document.getElementById('ds-setup-mode')?.value || 'standard';
+  const sourceStripRunId = runMode === 'spirit'
+    ? (document.getElementById('ds-setup-source-strip')?.value || null)
+    : null;
+  const ambient = parseFloat(document.getElementById('ds-setup-ambient')?.value) || null;
+  const cutoff = parseFloat(document.getElementById('ds-setup-cutoff')?.value) || run.cutoffTemp;
+  const power = parseInt(document.getElementById('ds-setup-power')?.value) || run.powerProfile.hearts;
+
+  run.washName = name;
+  run.phases.foreshots.targetMl = Math.round((volume / 25) * 100);
+  run.equipment = equipment;
+  run.runMode = runMode;
+  run.sourceStripRunId = sourceStripRunId;
+  run.ambientTemp = ambient;
+  run.cutoffTemp = cutoff;
+  run.powerProfile.hearts = power;
+  run._setupSaved = true;
+  localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
 }
 
 router.on('/distill/new', () => {
@@ -299,20 +431,7 @@ router.on('/distill/new', () => {
     const saveBtn = document.getElementById('ds-setup-save');
     if (saveBtn) {
       saveBtn.addEventListener('click', () => {
-        const name = document.getElementById('ds-setup-name')?.value?.trim() || run.washName;
-        const volume = parseInt(document.getElementById('ds-setup-volume')?.value) || 25;
-        const equipment = document.getElementById('ds-setup-equipment')?.value || run.equipment;
-        const ambient = parseFloat(document.getElementById('ds-setup-ambient')?.value) || null;
-        const cutoff = parseFloat(document.getElementById('ds-setup-cutoff')?.value) || run.cutoffTemp;
-        const power = parseInt(document.getElementById('ds-setup-power')?.value) || run.powerProfile.hearts;
-        run.washName = name;
-        run.phases.foreshots.targetMl = Math.round((volume / 25) * 100);
-        run.equipment = equipment;
-        run.ambientTemp = ambient;
-        run.cutoffTemp = cutoff;
-        run.powerProfile.hearts = power;
-        run._setupSaved = true;
-        localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+        applySetupFormToRun(run);
         window.location.hash = '#/distill/' + run.id;
       });
     }
@@ -339,21 +458,7 @@ router.on('/distill/:runId/setup', (params) => {
   const saveBtn = document.getElementById('ds-setup-save');
   if (saveBtn) {
     saveBtn.addEventListener('click', () => {
-      const name = document.getElementById('ds-setup-name')?.value?.trim() || run.washName;
-      const volume = parseInt(document.getElementById('ds-setup-volume')?.value) || 25;
-      const equipment = document.getElementById('ds-setup-equipment')?.value || run.equipment;
-      const ambient = parseFloat(document.getElementById('ds-setup-ambient')?.value) || null;
-      const cutoff = parseFloat(document.getElementById('ds-setup-cutoff')?.value) || run.cutoffTemp;
-      const power = parseInt(document.getElementById('ds-setup-power')?.value) || run.powerProfile.hearts;
-
-      run.washName = name;
-      run.phases.foreshots.targetMl = Math.round((volume / 25) * 100);
-      run.equipment = equipment;
-      run.ambientTemp = ambient;
-      run.cutoffTemp = cutoff;
-      run.powerProfile.hearts = power;
-      run._setupSaved = true;
-      localStorage.setItem('stillkickin-distill-run', JSON.stringify(run));
+      applySetupFormToRun(run);
       window.location.hash = '#/distill/' + run.id;
     });
   }
@@ -407,10 +512,12 @@ router.on('/distill/:runId', async (params) => {
   };
 
   render();
+  updateWakeLockButton();
 
-  // Refresh unattended timer
+  // Refresh unattended timer & release wake lock on route exit
+  let timerInterval = null;
   if (run.unattendedStartedAt) {
-    const timerInterval = setInterval(() => {
+    timerInterval = setInterval(() => {
       const el = document.getElementById('ds-running-time');
       if (el) {
         const elapsed = Date.now() - new Date(run.unattendedStartedAt).getTime();
@@ -420,8 +527,11 @@ router.on('/distill/:runId', async (params) => {
         el.textContent = `Running: ${h}h ${m}m ${s}s`;
       }
     }, 1000);
-    trackerCleanup = () => clearInterval(timerInterval);
   }
+  trackerCleanup = () => {
+    if (timerInterval) clearInterval(timerInterval);
+    setWakeLock(false);
+  };
 });
 
 // ── Calculator route ───────────────────────────
@@ -459,7 +569,9 @@ router.on('/library', async () => {
 
   let loading = !libraryState.loaded;
   let offlineError = '';
-  let user = getCurrentUser();
+  let user = null;
+  let cloud = null;
+  let unsubAuth = () => {};
   const ac = new AbortController();
 
   const render = () => {
@@ -487,9 +599,16 @@ router.on('/library', async () => {
     }
     render();
     try {
+      cloud = await loadCloud();
+      user = cloud.getCurrentUser();
+      unsubAuth();
+      unsubAuth = cloud.onAuthChange((nextUser) => {
+        user = nextUser;
+        if (!ac.signal.aborted) render();
+      });
       const [r, s] = await Promise.all([
-        fetchCommunityRecipes(),
-        fetchCommunitySetups(),
+        cloud.fetchCommunityRecipes(),
+        cloud.fetchCommunitySetups(),
       ]);
       libraryState.recipes = r;
       libraryState.setups = s;
@@ -501,11 +620,6 @@ router.on('/library', async () => {
       if (!ac.signal.aborted) render();
     }
   };
-
-  const unsubAuth = onAuthChange((nextUser) => {
-    user = nextUser;
-    if (!ac.signal.aborted) render();
-  });
 
   main.addEventListener('input', (e) => {
     if (e.target.id === 'lib-search') {
@@ -539,7 +653,8 @@ router.on('/library', async () => {
 
     if (action === 'lib-signin') {
       try {
-        await signInWithGoogle();
+        cloud = cloud || await loadCloud();
+        await cloud.signInWithGoogle();
       } catch (err) {
         if (err?.code !== 'auth/popup-closed-by-user') {
           alert('Sign-in failed: ' + (err?.message || err));
@@ -549,7 +664,8 @@ router.on('/library', async () => {
     }
 
     if (action === 'lib-signout') {
-      await signOutUser();
+      cloud = cloud || await loadCloud();
+      await cloud.signOutUser();
       return;
     }
 
@@ -572,7 +688,8 @@ router.on('/library', async () => {
       const id = btn.dataset.id;
       if (!id || !confirm('Delete this recipe from the public library?')) return;
       try {
-        await deleteCommunityRecipe(id);
+        cloud = cloud || await loadCloud();
+        await cloud.deleteCommunityRecipe(id);
         libraryState.recipes = libraryState.recipes.filter(r => r.id !== id);
         render();
       } catch (err) {
@@ -600,7 +717,8 @@ router.on('/library', async () => {
       const id = btn.dataset.id;
       if (!id || !confirm('Delete this setup from the public library?')) return;
       try {
-        await deleteCommunitySetup(id);
+        cloud = cloud || await loadCloud();
+        await cloud.deleteCommunitySetup(id);
         libraryState.setups = libraryState.setups.filter(s => s.id !== id);
         render();
       } catch (err) {
@@ -619,13 +737,15 @@ router.on('/library', async () => {
   await refreshData();
 });
 
-async function mountRecipeEditor(existing) {
+async function mountRecipeEditor(existing, { isFork = false } = {}) {
   cleanupTracker();
-  headerTitle.textContent = existing ? 'Edit Recipe' : 'Add Recipe';
+  const isEdit = Boolean(existing) && !isFork;
+  headerTitle.textContent = isEdit ? 'Edit Recipe' : isFork ? 'Copy Recipe' : 'Add Recipe';
   headerBack.classList.remove('hidden');
   headerBack.href = '#/library';
 
-  if (!getCurrentUser()) {
+  const cloud = await loadCloud();
+  if (!cloud.getCurrentUser()) {
     main.innerHTML = `
       <div class="empty-state">
         <h2>Sign in required</h2>
@@ -635,22 +755,56 @@ async function mountRecipeEditor(existing) {
     return;
   }
 
-  main.innerHTML = renderRecipeForm(existing);
+  main.innerHTML = renderRecipeForm(existing, { isFork });
   const form = document.getElementById('lib-recipe-form');
   const errEl = document.getElementById('lib-form-error');
   const submitBtn = document.getElementById('lib-submit-btn');
+
+  // Wire Paste-a-Recipe auto-fill parser
+  const parseBtn = document.getElementById('rf-parse-btn');
+  if (parseBtn) {
+    parseBtn.addEventListener('click', () => {
+      const raw = document.getElementById('rf-raw-paste')?.value || '';
+      try {
+        const parsed = parseRawRecipeText(raw);
+        if (parsed.name) form.querySelector('#rf-name').value = parsed.name;
+        if (parsed.description) form.querySelector('#rf-desc').value = parsed.description;
+        if (parsed.targetVolume) form.querySelector('#rf-vol').value = parsed.targetVolume;
+        if (parsed.estimatedAbv) form.querySelector('#rf-abv').value = parsed.estimatedAbv;
+        if (parsed.fermentationTime) form.querySelector('#rf-time').value = parsed.fermentationTime;
+        if (parsed.fermentationTemp) form.querySelector('#rf-temp').value = parsed.fermentationTemp;
+        if (parsed.ingredients.length) {
+          form.querySelector('#rf-ingredients').value = parsed.ingredients
+            .map(i => [i.name, i.amount].filter(Boolean).join(' | '))
+            .join('\n');
+        }
+        if (parsed.instructions.length) {
+          form.querySelector('#rf-instructions').value = parsed.instructions
+            .map(s => [s.title, s.detail].filter(Boolean).join(' | '))
+            .join('\n');
+        }
+        if (parsed.tips.length) {
+          form.querySelector('#rf-tips').value = parsed.tips.join('\n');
+        }
+        errEl.classList.add('hidden');
+      } catch (err) {
+        errEl.textContent = err?.message || 'Could not parse recipe text.';
+        errEl.classList.remove('hidden');
+      }
+    });
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errEl.classList.add('hidden');
     submitBtn.disabled = true;
-    submitBtn.textContent = existing ? 'Saving…' : 'Publishing…';
+    submitBtn.textContent = isEdit ? 'Saving…' : 'Publishing…';
     try {
       const data = parseRecipeForm(form);
-      if (existing) {
-        await updateCommunityRecipe(existing.id, data);
+      if (isEdit) {
+        await cloud.updateCommunityRecipe(existing.id, data);
       } else {
-        const created = await createCommunityRecipe(data);
+        const created = await cloud.createCommunityRecipe(data);
         saveRecipeLocally(created);
       }
       libraryState.activeTab = 'recipes';
@@ -660,7 +814,7 @@ async function mountRecipeEditor(existing) {
       errEl.textContent = err?.message || 'Failed to save recipe.';
       errEl.classList.remove('hidden');
       submitBtn.disabled = false;
-      submitBtn.textContent = existing ? 'Save changes' : 'Publish to library';
+      submitBtn.textContent = isEdit ? 'Save changes' : 'Publish to library';
     }
   });
 }
@@ -674,11 +828,13 @@ router.on('/setup/:id', async (params) => {
   const id = params.id;
   const isBuiltin = Boolean(EQUIPMENT_PROFILES[id]);
   let setup = getAllProfiles()[id] || libraryState.setups.find(s => s.id === id) || null;
+  let cloud = null;
 
   if (!setup) {
     main.innerHTML = `<div class="empty-state"><p>Loading setup…</p></div>`;
     try {
-      setup = await fetchCommunitySetup(id);
+      cloud = await loadCloud();
+      setup = await cloud.fetchCommunitySetup(id);
     } catch (err) {
       main.innerHTML = `<div class="empty-state"><h2>Could not load setup</h2><p>${h(err?.message || err)}</p></div>`;
       return;
@@ -692,17 +848,27 @@ router.on('/setup/:id', async (params) => {
 
   headerTitle.textContent = setup.name;
   const ac = new AbortController();
-  let user = getCurrentUser();
+  let user = null;
+  let unsubAuth = () => {};
 
   const render = () => {
     const installed = isBuiltin || isSetupSaved(id);
     main.innerHTML = renderSetupDetail(setup, { user, installed, isBuiltin });
   };
 
-  const unsubAuth = onAuthChange((nextUser) => {
-    user = nextUser;
-    if (!ac.signal.aborted) render();
-  });
+  render();
+
+  // Lazy-attach auth state so Edit/Delete/Copy buttons appear if signed in
+  loadCloud().then((c) => {
+    if (ac.signal.aborted) return;
+    cloud = c;
+    user = c.getCurrentUser();
+    render();
+    unsubAuth = c.onAuthChange((nextUser) => {
+      user = nextUser;
+      if (!ac.signal.aborted) render();
+    });
+  }).catch(() => {});
 
   main.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-action]');
@@ -735,7 +901,8 @@ router.on('/setup/:id', async (params) => {
     if (action === 'setup-delete') {
       if (!confirm('Delete this setup from the public library?')) return;
       try {
-        await deleteCommunitySetup(id);
+        cloud = cloud || await loadCloud();
+        await cloud.deleteCommunitySetup(id);
         removeSavedSetup(id);
         libraryState.setups = libraryState.setups.filter(s => s.id !== id);
         window.location.hash = '#/library';
@@ -749,19 +916,35 @@ router.on('/setup/:id', async (params) => {
     ac.abort();
     unsubAuth();
   };
-
-  render();
 });
 
 router.on('/library/recipe/new', () => {
   mountRecipeEditor(null);
 });
 
+router.on('/library/recipe/:id/fork', async (params) => {
+  cleanupTracker();
+  main.innerHTML = `<div class="empty-state"><p>Loading recipe…</p></div>`;
+  try {
+    await loadRecipes();
+    let source = getRecipe(params.id) || libraryState.recipes.find(r => r.id === params.id);
+    if (!source) {
+      const cloud = await loadCloud();
+      source = await cloud.fetchCommunityRecipe(params.id);
+    }
+    if (!source) { main.innerHTML = renderNotFound(); return; }
+    mountRecipeEditor(source, { isFork: true });
+  } catch (err) {
+    main.innerHTML = `<div class="empty-state"><h2>Could not load recipe</h2><p>${h(err?.message || err)}</p></div>`;
+  }
+});
+
 router.on('/library/recipe/:id/edit', async (params) => {
   cleanupTracker();
   main.innerHTML = `<div class="empty-state"><p>Loading recipe…</p></div>`;
   try {
-    const existing = await fetchCommunityRecipe(params.id);
+    const cloud = await loadCloud();
+    const existing = await cloud.fetchCommunityRecipe(params.id);
     if (!existing) {
       main.innerHTML = renderNotFound();
       return;
@@ -772,13 +955,15 @@ router.on('/library/recipe/:id/edit', async (params) => {
   }
 });
 
-async function mountSetupEditor(existing) {
+async function mountSetupEditor(existing, { isFork = false } = {}) {
   cleanupTracker();
-  headerTitle.textContent = existing ? 'Edit Setup' : 'Add Setup';
+  const isEdit = Boolean(existing) && !isFork;
+  headerTitle.textContent = isEdit ? 'Edit Setup' : isFork ? 'Copy Setup' : 'Add Setup';
   headerBack.classList.remove('hidden');
   headerBack.href = '#/library';
 
-  if (!getCurrentUser()) {
+  const cloud = await loadCloud();
+  if (!cloud.getCurrentUser()) {
     main.innerHTML = `
       <div class="empty-state">
         <h2>Sign in required</h2>
@@ -788,7 +973,7 @@ async function mountSetupEditor(existing) {
     return;
   }
 
-  main.innerHTML = renderSetupForm(existing);
+  main.innerHTML = renderSetupForm(existing, { isFork });
   const form = document.getElementById('lib-setup-form');
   const errEl = document.getElementById('lib-form-error');
   const submitBtn = document.getElementById('lib-submit-btn');
@@ -797,13 +982,13 @@ async function mountSetupEditor(existing) {
     e.preventDefault();
     errEl.classList.add('hidden');
     submitBtn.disabled = true;
-    submitBtn.textContent = existing ? 'Saving…' : 'Publishing…';
+    submitBtn.textContent = isEdit ? 'Saving…' : 'Publishing…';
     try {
       const data = parseSetupForm(form);
-      if (existing) {
-        await updateCommunitySetup(existing.id, data);
+      if (isEdit) {
+        await cloud.updateCommunitySetup(existing.id, data);
       } else {
-        const created = await createCommunitySetup(data);
+        const created = await cloud.createCommunitySetup(data);
         saveSetupLocally(created);
       }
       libraryState.activeTab = 'setups';
@@ -813,7 +998,7 @@ async function mountSetupEditor(existing) {
       errEl.textContent = err?.message || 'Failed to save setup.';
       errEl.classList.remove('hidden');
       submitBtn.disabled = false;
-      submitBtn.textContent = existing ? 'Save changes' : 'Publish to library';
+      submitBtn.textContent = isEdit ? 'Save changes' : 'Publish to library';
     }
   });
 }
@@ -822,11 +1007,28 @@ router.on('/library/setup/new', () => {
   mountSetupEditor(null);
 });
 
+router.on('/library/setup/:id/fork', async (params) => {
+  cleanupTracker();
+  main.innerHTML = `<div class="empty-state"><p>Loading setup…</p></div>`;
+  try {
+    let source = getAllProfiles()[params.id] || libraryState.setups.find(s => s.id === params.id);
+    if (!source) {
+      const cloud = await loadCloud();
+      source = await cloud.fetchCommunitySetup(params.id);
+    }
+    if (!source) { main.innerHTML = renderNotFound(); return; }
+    mountSetupEditor(source, { isFork: true });
+  } catch (err) {
+    main.innerHTML = `<div class="empty-state"><h2>Could not load setup</h2><p>${h(err?.message || err)}</p></div>`;
+  }
+});
+
 router.on('/library/setup/:id/edit', async (params) => {
   cleanupTracker();
   main.innerHTML = `<div class="empty-state"><p>Loading setup…</p></div>`;
   try {
-    const existing = await fetchCommunitySetup(params.id);
+    const cloud = await loadCloud();
+    const existing = await cloud.fetchCommunitySetup(params.id);
     if (!existing) {
       main.innerHTML = renderNotFound();
       return;
@@ -862,10 +1064,12 @@ function attachDistillEvents(run) {
 
     if (action === 'advance-step') {
       advanceStep(run);
-      if (run.currentStep === 5) {
+      const profile = getProfile(run);
+      if (profile.steps[run.currentStep]?.unattended) {
         startUnattended(run);
       }
       refresh();
+      updateWakeLockButton();
     }
 
     if (action === 'previous-step') {
@@ -929,6 +1133,10 @@ function attachDistillEvents(run) {
       window.location.hash = '#/distill/' + run.id + '/setup';
     }
 
+    if (action === 'toggle-wakelock') {
+      setWakeLock(!wakeLockSentinel);
+    }
+
     if (action === 'start-timer') {
       const timerEl = document.getElementById('ds-timer');
       if (!timerEl) return;
@@ -945,6 +1153,10 @@ function attachDistillEvents(run) {
         return;
       }
 
+      const profile = getProfile(run);
+      const step = profile.steps[run.currentStep];
+      const targetSec = (step?.timerMinutes || 15) * 60;
+      let chimed = false;
       const start = Date.now();
       btn.textContent = '↺ Reset';
       const tick = () => {
@@ -952,6 +1164,11 @@ function attachDistillEvents(run) {
         const m = Math.floor(elapsed / 60);
         const s = elapsed % 60;
         display.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        if (!chimed && targetSec > 0 && elapsed >= targetSec) {
+          chimed = true;
+          playTimerChime();
+          display.textContent += ' ✓';
+        }
       };
       tick();
       timerEl._timerId = setInterval(tick, 1000);
@@ -1117,9 +1334,14 @@ function attachFermentEvents(recipeId, recipe) {
       const ferment = getActiveFerment();
       if (!ferment) return;
       const washVolume = parseInt(recipe.targetVolume) || 25;
-      const run = createRun(ferment.recipeId, ferment.recipeName, washVolume, 'digiboil-reflux');
+      const profiles = Object.values(getAllProfiles());
+      const preferred = recipe.recommendedStillType
+        ? profiles.find(p => p.context?.stillType === recipe.recommendedStillType)
+        : null;
+      const chosenId = preferred?.id || profiles[0]?.id || 'digiboil-reflux';
+      const run = createRun(ferment.recipeId, ferment.recipeName, washVolume, chosenId);
       startRun(run);
-      window.location.hash = '#/distill/' + run.id;
+      window.location.hash = '#/distill/' + run.id + '/setup';
     }
 
     if (action === 'nutrient-done') {

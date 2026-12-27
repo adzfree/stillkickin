@@ -1,8 +1,8 @@
 /**
  * Distillation screen rendering.
  */
-import { getProfile, getActiveRun, getAllProfiles } from './distill.js';
-import { DEFAULT_POT_CHECKLIST } from './library.js';
+import { getProfile, getActiveRun, getAllProfiles, getArchivedRuns } from './distill.js';
+import { DEFAULT_POT_CHECKLIST } from './library-local.js';
 
 function h(str) {
   const div = document.createElement('div');
@@ -302,6 +302,7 @@ function renderCollectorTracker(run, step) {
       <div class="ds-nav-row ds-nav-row-mt">
         <button class="ds-nav-btn" data-action="edit-setup">⚙ Setup</button>
         <button class="ds-nav-btn" data-action="snapshot">📸 snapshot</button>
+        <button class="ds-nav-btn" id="ds-wakelock-btn" data-action="toggle-wakelock">☀ Wake</button>
       </div>
     </div>`;
 }
@@ -320,6 +321,10 @@ export function renderEquipmentChecklist(profile) {
 export function renderSetupPage(run) {
   const volume = Math.round(run.phases.foreshots.targetMl / 4);
   const profile = getProfile(run);
+  const archived = getArchivedRuns();
+  const stripRuns = archived.filter(r => r.runMode === 'strip');
+  const linkableRuns = stripRuns.length ? stripRuns : archived;
+  const runMode = run.runMode || 'standard';
 
   return `
     <div id="distill-screen">
@@ -345,8 +350,28 @@ export function renderSetupPage(run) {
             <label>Equipment</label>
             <select class="ds-select" id="ds-setup-equipment">
               ${Object.values(getAllProfiles()).map(p =>
-                `<option value="${h(p.id)}" ${run.equipment === p.id ? 'selected' : ''}>${h(p.name)}${p._savedFromLibrary ? ' (Saved)' : ''}</option>`
+                `<option value="${h(p.id)}" ${run.equipment === p.id ? 'selected' : ''}>${h(p.name)}${p._savedFromLibrary ? ' (Installed)' : ''}</option>`
               ).join('')}
+            </select>
+          </div>
+
+          <div class="ds-field-row">
+            <label>Run type</label>
+            <select class="ds-select" id="ds-setup-mode">
+              <option value="standard" ${runMode === 'standard' ? 'selected' : ''}>Standard / Single-pass</option>
+              <option value="strip" ${runMode === 'strip' ? 'selected' : ''}>Stripping run (low wines)</option>
+              <option value="spirit" ${runMode === 'spirit' ? 'selected' : ''}>Spirit run (from low wines)</option>
+            </select>
+          </div>
+
+          <div class="ds-field-row ${runMode === 'spirit' ? '' : 'hidden'}" id="ds-source-strip-row">
+            <label>Low wines from</label>
+            <select class="ds-select" id="ds-setup-source-strip">
+              <option value="">— Select previous run —</option>
+              ${linkableRuns.map(r => {
+                const yieldL = r.phases?.hearts?.totalMl ? ` (${(r.phases.hearts.totalMl / 1000).toFixed(1)} L)` : '';
+                return `<option value="${h(r.id)}" ${run.sourceStripRunId === r.id ? 'selected' : ''}>${h(r.washName || 'Run')}${h(yieldL)}</option>`;
+              }).join('')}
             </select>
           </div>
         </div>
@@ -398,6 +423,63 @@ export function renderDistillStartButton() {
 
 // ── Runs list ──────────────────────────────────
 
+function renderRunInsights(runs) {
+  if (!runs || runs.length === 0) return '';
+  const bySetup = new Map();
+  for (const r of runs) {
+    const key = r.equipment || 'digiboil-reflux';
+    if (!bySetup.has(key)) bySetup.set(key, []);
+    bySetup.get(key).push(r);
+  }
+
+  const rows = [];
+  for (const [eqId, list] of bySetup.entries()) {
+    const profile = getAllProfiles()[eqId];
+    const name = profile?.name || eqId;
+    const recent = list.slice(0, 5);
+    const cutoffs = recent.map(r => r.phases?.hearts?.cutoffActual).filter(v => typeof v === 'number' && !isNaN(v));
+    const powers = recent.map(r => r.phases?.hearts?.powerActual).filter(v => typeof v === 'number' && !isNaN(v));
+    const yields = recent.map(r => r.phases?.hearts?.totalMl).filter(v => typeof v === 'number' && v > 0);
+    const avg = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    const avgCut = avg(cutoffs);
+    const avgPow = avg(powers);
+    const avgYield = avg(yields);
+
+    rows.push(`
+      <div class="ds-insight-row">
+        <div class="ds-insight-name">${h(name)} <span class="lib-author">(${list.length} run${list.length === 1 ? '' : 's'})</span></div>
+        <div class="recipe-stats">
+          <div class="stat">Avg cut-off: <span>${avgCut != null ? avgCut.toFixed(1) + '°C' : '—'}</span></div>
+          <div class="stat">Avg power: <span>${avgPow != null ? Math.round(avgPow) + '%' : '—'}</span></div>
+          <div class="stat">Avg yield: <span>${avgYield != null ? (avgYield / 1000).toFixed(1) + ' L' : '—'}</span></div>
+        </div>
+      </div>`);
+  }
+
+  return `
+    <div class="ds-insights-card">
+      <h3>Run History Insights</h3>
+      ${rows.join('')}
+    </div>`;
+}
+
+function renderBackupCard() {
+  return `
+    <div class="lib-backup-card">
+      <div class="lib-backup-text">
+        <strong>Device Backup</strong>
+        <span>Export or restore your ferments, runs, and installed library items (.json).</span>
+      </div>
+      <div class="lib-card-actions">
+        <button class="lib-btn lib-btn-ghost" data-action="export-backup">↓ Export backup</button>
+        <label class="lib-btn lib-btn-ghost lib-file-label">
+          ↑ Restore backup
+          <input type="file" id="sk-restore-input" accept="application/json,.json" hidden />
+        </label>
+      </div>
+    </div>`;
+}
+
 export function renderRunsList(runs) {
   const active = getActiveRun();
   let activeBanner = '';
@@ -420,7 +502,8 @@ export function renderRunsList(runs) {
         <h2>No runs yet</h2>
         <p>Start a distillation run from an active ferment, or create one manually.</p>
       </div>
-      <a href="#/distill/new" class="fm-start ds-new-run-empty">+ New run</a>`;
+      <a href="#/distill/new" class="fm-start ds-new-run-empty">+ New run</a>
+      ${renderBackupCard()}`;
   }
 
   const cards = runs.map(r => {
@@ -435,11 +518,16 @@ export function renderRunsList(runs) {
     const cutoff = r.phases.hearts.cutoffActual
       ? r.phases.hearts.cutoffActual + '°C'
       : '—';
+    const modeBadge = r.runMode === 'strip'
+      ? ' <span class="lib-chip">Strip</span>'
+      : r.runMode === 'spirit'
+        ? ' <span class="lib-chip">Spirit</span>'
+        : '';
 
     return `
       <a href="#/distill/${r.id}" class="recipe-card">
         <button class="recipe-delete-btn" data-action="delete-run" data-run-id="${r.id}">delete</button>
-        <h2>${h(r.washName || 'Distillation run')}</h2>
+        <h2>${h(r.washName || 'Distillation run')}${modeBadge}</h2>
         <p>${h(profile?.name || '')} · ${date}</p>
         <div class="recipe-stats">
           <div class="stat">Hearts: <span>${heartsL}</span></div>
@@ -453,5 +541,7 @@ export function renderRunsList(runs) {
     <h1 class="page-title">Distillation Runs</h1>
     <p class="page-subtitle">${runs.length} run${runs.length !== 1 ? 's' : ''} recorded · <a href="#/distill/new" class="ds-show-form">+ New run</a></p>
     ${activeBanner}
-    <div class="recipe-grid">${cards}</div>`;
+    ${renderRunInsights(runs)}
+    <div class="recipe-grid">${cards}</div>
+    ${renderBackupCard()}`;
 }

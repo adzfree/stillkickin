@@ -1973,3 +1973,71 @@ body {
 .ds-select {
   font-size: 1rem;
 }
+
+/* ── Run Insights, Backup Card & Wake Lock active ── */
+
+.ds-insights-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.ds-insights-card h3 {
+  font-size: 0.9rem;
+  color: var(--color-primary);
+  margin-bottom: 10px;
+}
+
+.ds-insight-row {
+  padding: 8px 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.ds-insight-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.ds-insight-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.lib-backup-card {
+  margin-top: 20px;
+  padding: 14px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lib-backup-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
+}
+
+.lib-backup-text strong {
+  color: var(--color-text);
+  font-size: 0.92rem;
+}
+
+.lib-file-label {
+  cursor: pointer;
+}
+
+.ds-nav-btn-active {
+  background: rgba(255, 179, 0, 0.2) !important;
+  color: var(--amber-200) !important;
+  border-color: var(--color-primary) !important;
+}

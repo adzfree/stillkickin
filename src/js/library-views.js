@@ -6,13 +6,15 @@
 import {
   isRecipeSaved,
   isSetupSaved,
+  hasRecipeUpdate,
+  hasSetupUpdate,
   DEFAULT_POT_STEPS,
   DEFAULT_POT_COPY,
   DEFAULT_POT_CHECKLIST,
   STILL_TYPE_OPTIONS,
   RUN_TYPE_OPTIONS,
   SUPERVISION_OPTIONS,
-} from './library.js';
+} from './library-local.js';
 
 function h(str) {
   const div = document.createElement('div');
@@ -134,10 +136,14 @@ function renderCommunityRecipes(recipes, user, query) {
   const cards = filtered.map(r => {
     const isBuiltin = Boolean(r._builtin);
     const installed = isBuiltin || isRecipeSaved(r.id);
+    const hasUpdate = !isBuiltin && hasRecipeUpdate(r);
     const isMine = !isBuiltin && user && r.authorUid === user.uid;
     const authorText = isBuiltin ? 'Built-in' : `by ${h(r.authorName || 'Distiller')}`;
     const installedPill = installed
       ? `<span class="lib-installed-pill">✓ Installed</span>`
+      : '';
+    const stillChip = r.recommendedStillType
+      ? `<div class="lib-chips"><span class="lib-chip">Best on: ${h(r.recommendedStillType)}</span></div>`
       : '';
     return `
       <div class="lib-card ${installed ? 'lib-card-installed' : ''}">
@@ -145,6 +151,7 @@ function renderCommunityRecipes(recipes, user, query) {
           <h2>${h(r.name)} ${installedPill}</h2>
           <span class="lib-author">${authorText}</span>
         </div>
+        ${stillChip}
         ${r.description ? `<p class="lib-desc">${h(r.description)}</p>` : ''}
         <div class="recipe-stats">
           <div class="stat">Volume: <span>${h(r.targetVolume || '—')}</span></div>
@@ -153,12 +160,16 @@ function renderCommunityRecipes(recipes, user, query) {
         </div>
         <div class="lib-card-actions">
           ${installed ? `<a href="#/recipe/${h(r.id)}" class="lib-btn lib-btn-ghost">Open</a>` : ''}
+          ${hasUpdate
+            ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-recipe" data-id="${h(r.id)}">↑ Update available</button>`
+            : ''}
           ${!isBuiltin && !installed
             ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-recipe" data-id="${h(r.id)}">↓ Install to device</button>`
             : ''}
           ${!isBuiltin && installed
             ? `<button class="lib-btn lib-btn-ghost" data-action="lib-remove-recipe" data-id="${h(r.id)}">Uninstall</button>`
             : ''}
+          ${user ? `<a href="#/library/recipe/${h(r.id)}/fork" class="lib-btn lib-btn-ghost">Copy &amp; customise</a>` : ''}
           ${isMine ? `
             <a href="#/library/recipe/${h(r.id)}/edit" class="lib-btn lib-btn-ghost">Edit</a>
             <button class="lib-btn lib-btn-danger" data-action="lib-delete-recipe" data-id="${h(r.id)}">Delete</button>
@@ -212,6 +223,7 @@ function renderCommunitySetups(setups, user, query, stillTypeFilter) {
   const cards = filtered.map(s => {
     const isBuiltin = Boolean(s._builtin);
     const installed = isBuiltin || isSetupSaved(s.id);
+    const hasUpdate = !isBuiltin && hasSetupUpdate(s);
     const isMine = !isBuiltin && user && s.authorUid === user.uid;
     const stepCount = Array.isArray(s.steps) ? s.steps.length : 0;
     const platesLabel = s.hasPlates ? `${s.hasPlates} plate${s.hasPlates === 1 ? '' : 's'}` : 'Pot / No plates';
@@ -235,12 +247,16 @@ function renderCommunitySetups(setups, user, query, stillTypeFilter) {
         </div>
         <div class="lib-card-actions">
           <a href="#/setup/${h(s.id)}" class="lib-btn lib-btn-ghost">Open</a>
+          ${hasUpdate
+            ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-setup" data-id="${h(s.id)}">↑ Update available</button>`
+            : ''}
           ${!isBuiltin && !installed
             ? `<button class="lib-btn lib-btn-primary" data-action="lib-save-setup" data-id="${h(s.id)}">↓ Install to device</button>`
             : ''}
           ${!isBuiltin && installed
             ? `<button class="lib-btn lib-btn-ghost" data-action="lib-remove-setup" data-id="${h(s.id)}">Uninstall</button>`
             : ''}
+          ${user ? `<a href="#/library/setup/${h(s.id)}/fork" class="lib-btn lib-btn-ghost">Copy &amp; customise</a>` : ''}
           ${isMine ? `
             <a href="#/library/setup/${h(s.id)}/edit" class="lib-btn lib-btn-ghost">Edit</a>
             <button class="lib-btn lib-btn-danger" data-action="lib-delete-setup" data-id="${h(s.id)}">Delete</button>
@@ -361,6 +377,7 @@ export function renderSetupDetail(setup, { user, installed, isBuiltin }) {
           ${!isBuiltin && installed
             ? `<button class="lib-btn lib-btn-ghost" data-action="setup-uninstall" data-id="${h(setup.id)}">Uninstall</button>`
             : ''}
+          ${user ? `<a href="#/library/setup/${h(setup.id)}/fork" class="lib-btn lib-btn-ghost">Copy &amp; customise</a>` : ''}
           ${isMine ? `
             <a href="#/library/setup/${h(setup.id)}/edit" class="lib-btn lib-btn-ghost">Edit</a>
             <button class="lib-btn lib-btn-danger" data-action="setup-delete" data-id="${h(setup.id)}">Delete</button>
@@ -375,10 +392,10 @@ export function renderSetupDetail(setup, { user, installed, isBuiltin }) {
     </div>`;
 }
 
-// ── Recipe Add / Edit Form ──────────────────────
+// ── Recipe Add / Edit / Fork Form ───────────────
 
-export function renderRecipeForm(existing) {
-  const isEdit = Boolean(existing);
+export function renderRecipeForm(existing, { isFork = false } = {}) {
+  const isEdit = Boolean(existing) && !isFork;
   const ingredientsText = existing?.ingredients?.length
     ? existing.ingredients.map(i => [i.name, i.amount, i.notes || ''].filter(Boolean).join(' | ')).join('\n')
     : 'Dextrose (glucose) | 6 kg\nYeast | 1 sachet\nWater | to 25 L total';
@@ -386,18 +403,34 @@ export function renderRecipeForm(existing) {
     ? existing.instructions.map(s => [s.title, s.detail, s.timeHint || ''].filter(Boolean).join(' | ')).join('\n')
     : 'Sanitise | Clean and sanitise fermenter and tools.\nDissolve sugars | Dissolve sugars in warm water and top up to volume. | ~15 min\nPitch yeast | Cool to target temp and pitch yeast. | ~10 min';
   const tipsText = existing?.tips?.length ? existing.tips.join('\n') : '';
+  const initialName = existing?.name ? (isFork ? `${existing.name} (Custom)` : existing.name) : '';
+
+  const pasteBox = !isEdit ? `
+    <details class="lib-advanced" style="margin-bottom: 14px;">
+      <summary>✨ Paste raw recipe text to auto-fill</summary>
+      <div class="lib-advanced-body">
+        <div class="lib-field">
+          <label for="rf-raw-paste">Paste a forum post, notes, or recipe list — we'll extract ingredients, steps, and tips:</label>
+          <textarea id="rf-raw-paste" class="lib-textarea" rows="5"
+                    placeholder="Tomato Paste Wash (25L, ~10% ABV)&#10;Ingredients:&#10;- 5 kg white sugar&#10;- 200 g tomato paste&#10;..."></textarea>
+        </div>
+        <button type="button" class="lib-btn lib-btn-primary" id="rf-parse-btn">Parse &amp; fill form</button>
+      </div>
+    </details>` : '';
 
   return `
     <div class="lib-form-wrap">
-      <h1 class="page-title">${isEdit ? 'Edit Wash Recipe' : 'Add Wash Recipe'}</h1>
+      <h1 class="page-title">${isEdit ? 'Edit Wash Recipe' : isFork ? 'Copy & Customise Recipe' : 'Add Wash Recipe'}</h1>
       <p class="page-subtitle">Published publicly to the library; only you can edit or delete it.</p>
+
+      ${pasteBox}
 
       <form id="lib-recipe-form" class="lib-form">
         <div class="ds-card">
           <div class="lib-field">
             <label for="rf-name">Recipe name *</label>
             <input type="text" id="rf-name" class="ds-input ds-input-flex" required maxlength="200"
-                   placeholder="e.g. TPW (Tomato Paste Wash)" value="${h(existing?.name || '')}" />
+                   placeholder="e.g. TPW (Tomato Paste Wash)" value="${h(initialName)}" />
           </div>
           <div class="lib-field">
             <label for="rf-desc">Description</label>
@@ -429,6 +462,15 @@ export function renderRecipeForm(existing) {
               <label for="rf-fg">Expected FG</label>
               <input type="number" id="rf-fg" class="ds-input ds-input-flex" step="0.001" min="0.800" max="1.500"
                      value="${h(existing?.expectedFG ?? 0.990)}" />
+            </div>
+            <div class="lib-field">
+              <label for="rf-still">Recommended still</label>
+              <select id="rf-still" class="ds-select">
+                <option value="">Any still</option>
+                ${STILL_TYPE_OPTIONS.map(t =>
+                  `<option value="${h(t)}" ${(existing?.recommendedStillType || '') === t ? 'selected' : ''}>${h(t)}</option>`
+                ).join('')}
+              </select>
             </div>
           </div>
         </div>
@@ -468,6 +510,7 @@ export function parseRecipeForm(form) {
   const fermentationTime = form.querySelector('#rf-time').value.trim();
   const fermentationTemp = form.querySelector('#rf-temp').value.trim();
   const expectedFG = parseFloat(form.querySelector('#rf-fg').value);
+  const recommendedStillType = form.querySelector('#rf-still')?.value || '';
 
   const ingredients = form.querySelector('#rf-ingredients').value
     .split('\n')
@@ -508,6 +551,7 @@ export function parseRecipeForm(form) {
     fermentationTime,
     fermentationTemp,
     expectedFG: Number.isFinite(expectedFG) ? expectedFG : 0.990,
+    recommendedStillType,
     ingredients,
     instructions,
     tips,
@@ -516,11 +560,13 @@ export function parseRecipeForm(form) {
 
 // ── Equipment Setup Add / Edit Form ─────────────
 
-export function renderSetupForm(existing) {
-  const isEdit = Boolean(existing);
+export function renderSetupForm(existing, { isFork = false } = {}) {
+  const isEdit = Boolean(existing) && !isFork;
   const ctx = existing?.context || {};
   const steps = existing?.steps?.length ? existing.steps : DEFAULT_POT_STEPS;
-  const copyMap = existing?.stepCopy || DEFAULT_POT_COPY;
+  const copyMap = typeof existing?.stepCopy === 'function'
+    ? Object.fromEntries(steps.map(s => [s.id, existing.stepCopy(s.id)]))
+    : (existing?.stepCopy || DEFAULT_POT_COPY);
   const stepsText = steps
     .map(s => {
       const copy = copyMap[s.id] || {};
@@ -529,6 +575,7 @@ export function renderSetupForm(existing) {
     .join('\n');
   const checklistText = (existing?.checklist?.length ? existing.checklist : DEFAULT_POT_CHECKLIST).join('\n');
   const notesText = existing?.notes?.length ? existing.notes.join('\n') : '';
+  const initialName = existing?.name ? (isFork ? `${existing.name} (Custom)` : existing.name) : '';
 
   const hasAdvancedData = Boolean(
     ctx.heatSource || ctx.packing || ctx.cooling || ctx.probePlacement ||
@@ -538,7 +585,7 @@ export function renderSetupForm(existing) {
 
   return `
     <div class="lib-form-wrap">
-      <h1 class="page-title">${isEdit ? 'Edit Equipment Setup' : 'Add Equipment Setup'}</h1>
+      <h1 class="page-title">${isEdit ? 'Edit Equipment Setup' : isFork ? 'Copy & Customise Setup' : 'Add Equipment Setup'}</h1>
       <p class="page-subtitle">Fill in the essentials below — open Advanced only if you want to share deeper hardware specs.</p>
 
       <form id="lib-setup-form" class="lib-form">
@@ -546,7 +593,7 @@ export function renderSetupForm(existing) {
           <div class="lib-field">
             <label for="sf-name">Setup name *</label>
             <input type="text" id="sf-name" class="ds-input ds-input-flex" required maxlength="200"
-                   placeholder="e.g. T500 Copper Reflux Still" value="${h(existing?.name || '')}" />
+                   placeholder="e.g. T500 Copper Reflux Still" value="${h(initialName)}" />
           </div>
           <div class="lib-field">
             <label for="sf-desc">Description</label>

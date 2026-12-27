@@ -1,10 +1,8 @@
 /**
- * Community Library — Firebase Auth, Cloud Firestore CRUD, and local offline
- * "Save to device" storage for shared wash recipes and equipment setups.
+ * Cloud Community Library — Firebase Auth + Cloud Firestore CRUD.
  *
- * Public read: anyone can browse and download items without signing in.
- * Authenticated write: signed-in users can add items and edit/delete only
- * their own (enforced server-side by firestore.rules).
+ * Lazy-loaded via dynamic `import('./library.js')` only when the user opens
+ * the Library or Setup/Recipe editors so the core app bundle stays tiny.
  */
 
 import {
@@ -25,9 +23,19 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, googleProvider } from './firebase.js';
+import {
+  isRecipeSaved,
+  saveRecipeLocally,
+  isSetupSaved,
+  saveSetupLocally,
+  DEFAULT_POT_STEPS,
+  DEFAULT_POT_COPY,
+} from './library-local.js';
 
-const SAVED_RECIPES_KEY = 'stillkickin-saved-recipes';
-const SAVED_SETUPS_KEY = 'stillkickin-saved-setups';
+// Complete any pending redirect sign-in (iOS standalone PWA fallback)
+if (typeof window !== 'undefined') {
+  getRedirectResult(auth).catch(() => {});
+}
 
 // ── Auth helpers ────────────────────────────────
 
@@ -37,11 +45,6 @@ export function getCurrentUser() {
 
 export function onAuthChange(cb) {
   return onAuthStateChanged(auth, cb);
-}
-
-// Complete any pending redirect sign-in (iOS standalone PWA fallback)
-if (typeof window !== 'undefined') {
-  getRedirectResult(auth).catch(() => {});
 }
 
 export async function signInWithGoogle() {
@@ -63,186 +66,6 @@ export async function signInWithGoogle() {
 export async function signOutUser() {
   await signOut(auth);
 }
-
-// ── Local "Saved to device" storage (offline) ───
-
-export function getSavedRecipes() {
-  try {
-    const raw = localStorage.getItem(SAVED_RECIPES_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
-  } catch (_) {
-    return [];
-  }
-}
-
-export function isRecipeSaved(id) {
-  return getSavedRecipes().some(r => r.id === id);
-}
-
-export function saveRecipeLocally(recipe) {
-  const list = getSavedRecipes().filter(r => r.id !== recipe.id);
-  const clean = {
-    id: recipe.id,
-    name: recipe.name || 'Untitled wash',
-    description: recipe.description || '',
-    targetVolume: recipe.targetVolume || '25 L',
-    estimatedAbv: recipe.estimatedAbv || '',
-    fermentationTime: recipe.fermentationTime || '',
-    fermentationTemp: recipe.fermentationTemp || '',
-    expectedFG: typeof recipe.expectedFG === 'number' ? recipe.expectedFG : 0.990,
-    ingredients: Array.isArray(recipe.ingredients) ? recipe.ingredients : [],
-    instructions: Array.isArray(recipe.instructions) ? recipe.instructions : [],
-    tips: Array.isArray(recipe.tips) ? recipe.tips : [],
-    authorName: recipe.authorName || '',
-    authorUid: recipe.authorUid || '',
-    _savedFromLibrary: true,
-    _savedAt: new Date().toISOString(),
-  };
-  list.unshift(clean);
-  localStorage.setItem(SAVED_RECIPES_KEY, JSON.stringify(list));
-  return clean;
-}
-
-export function removeSavedRecipe(id) {
-  const list = getSavedRecipes().filter(r => r.id !== id);
-  localStorage.setItem(SAVED_RECIPES_KEY, JSON.stringify(list));
-}
-
-export function getSavedSetups() {
-  try {
-    const raw = localStorage.getItem(SAVED_SETUPS_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
-  } catch (_) {
-    return [];
-  }
-}
-
-export function isSetupSaved(id) {
-  return getSavedSetups().some(s => s.id === id);
-}
-
-export function saveSetupLocally(setup) {
-  const list = getSavedSetups().filter(s => s.id !== setup.id);
-  const clean = {
-    id: setup.id,
-    name: setup.name || 'Untitled setup',
-    description: setup.description || '',
-    context: setup.context && typeof setup.context === 'object' ? { ...setup.context } : {},
-    checklist: Array.isArray(setup.checklist) ? setup.checklist : [],
-    notes: Array.isArray(setup.notes) ? setup.notes : [],
-    elements: setup.elements || { heatUp: 1, run: 1 },
-    hasVoltageController: Boolean(setup.hasVoltageController),
-    hasTempCutoff: Boolean(setup.hasTempCutoff),
-    hasPlates: setup.hasPlates ?? 0,
-    hasSightGlass: Boolean(setup.hasSightGlass),
-    defaultCutoffTemp: typeof setup.defaultCutoffTemp === 'number' ? setup.defaultCutoffTemp : 78.8,
-    defaultPowerProfile: setup.defaultPowerProfile || {
-      heatUp: 100,
-      equilibrium: 50,
-      foreshotsHeads: 40,
-      hearts: 50,
-    },
-    steps: Array.isArray(setup.steps) && setup.steps.length ? setup.steps : DEFAULT_POT_STEPS,
-    stepCopy: setup.stepCopy && typeof setup.stepCopy === 'object' ? setup.stepCopy : DEFAULT_POT_COPY,
-    authorName: setup.authorName || '',
-    authorUid: setup.authorUid || '',
-    _savedFromLibrary: true,
-    _savedAt: new Date().toISOString(),
-  };
-  list.unshift(clean);
-  localStorage.setItem(SAVED_SETUPS_KEY, JSON.stringify(list));
-  return clean;
-}
-
-export function removeSavedSetup(id) {
-  const list = getSavedSetups().filter(s => s.id !== id);
-  localStorage.setItem(SAVED_SETUPS_KEY, JSON.stringify(list));
-}
-
-/**
- * Turn a plain-JSON setup (from localStorage or Firestore) into a full
- * runtime equipment profile with a .stepCopy(stepId) function.
- */
-export function normalizeSetup(raw) {
-  const copyMap = raw.stepCopy && typeof raw.stepCopy === 'object' ? raw.stepCopy : {};
-  const steps = Array.isArray(raw.steps) && raw.steps.length ? raw.steps : DEFAULT_POT_STEPS;
-  return {
-    ...raw,
-    context: raw.context && typeof raw.context === 'object' ? raw.context : {},
-    checklist: Array.isArray(raw.checklist) ? raw.checklist : [],
-    notes: Array.isArray(raw.notes) ? raw.notes : [],
-    elements: raw.elements || { heatUp: 1, run: 1 },
-    defaultCutoffTemp: typeof raw.defaultCutoffTemp === 'number' ? raw.defaultCutoffTemp : 78.8,
-    defaultPowerProfile: raw.defaultPowerProfile || {
-      heatUp: 100,
-      equilibrium: 50,
-      foreshotsHeads: 40,
-      hearts: 50,
-    },
-    steps,
-    stepCopy(stepId) {
-      return copyMap[stepId] || { heading: stepId, body: '' };
-    },
-  };
-}
-
-// ── Setup starter templates & context options ───
-
-export const STILL_TYPE_OPTIONS = [
-  'Pot still',
-  'Reflux',
-  'Plated / Reflux',
-  'Air Still',
-  'Hybrid',
-];
-
-export const RUN_TYPE_OPTIONS = [
-  'Spirit run',
-  'Stripping run',
-  'Single-pass neutral',
-  'Gin / Botanical',
-];
-
-export const SUPERVISION_OPTIONS = [
-  'Fully attended',
-  'Auto cut-off / unattended hearts',
-];
-
-export const DEFAULT_POT_CHECKLIST = [
-  'Boiler charged with cleared wash',
-  'Still column / lid clamped and sealed',
-  'Cooling water lines connected and tested',
-  'Collection jars clean and ready',
-];
-
-export const DEFAULT_POT_STEPS = [
-  { id: 'heatup',    label: 'Heat-up',   attended: true, hasTracker: false, hasTimer: false },
-  { id: 'foreshots', label: 'Foreshots', attended: true, hasTracker: true,  hasTimer: false, trackerPhase: 'foreshots' },
-  { id: 'hearts',    label: 'Hearts',    attended: true, hasTracker: false, hasTimer: false },
-  { id: 'postrun',   label: 'Post-run',  attended: true, hasTracker: false, hasTimer: false, isPostRun: true },
-];
-
-export const DEFAULT_POT_COPY = {
-  heatup: {
-    heading: 'Heat-up — bring wash to boil',
-    body: 'Turn on heat and bring the wash up to temperature. Turn on cooling water before vapor reaches the condenser.',
-  },
-  foreshots: {
-    heading: 'Foreshots — slow drip, discard',
-    body: 'Dial power down once product starts dripping. Collect and discard foreshots safely.',
-    discardNote: 'Do not drink foreshots. Discard safely.',
-  },
-  hearts: {
-    heading: 'Hearts — steady stream',
-    body: 'Collect hearts in clean jars at a steady broken stream or fast drip. Taste and smell for tails.',
-  },
-  postrun: {
-    heading: 'Post-run — log your results',
-    body: 'Shut down power and cooling water once finished, and record your yield and notes.',
-  },
-};
 
 // ── Helpers for Firestore rules compliance ──────
 
@@ -303,6 +126,7 @@ function sanitizeRecipePayload(data, user, id) {
     fermentationTime: String(data.fermentationTime || '').trim().slice(0, 120),
     fermentationTemp: String(data.fermentationTemp || '').trim().slice(0, 120),
     expectedFG: Number.isFinite(fg) && fg >= 0.8 && fg <= 1.5 ? fg : 0.990,
+    recommendedStillType: String(data.recommendedStillType || '').trim().slice(0, 64),
     ingredients: Array.isArray(data.ingredients) ? data.ingredients.slice(0, 100) : [],
     instructions: Array.isArray(data.instructions) ? data.instructions.slice(0, 100) : [],
     tips: Array.isArray(data.tips) ? data.tips.slice(0, 50) : [],
@@ -322,18 +146,15 @@ export async function createCommunityRecipe(data) {
     createdAt: serverTimestamp(),
   };
   await setDoc(doc(db, 'recipes', id), payload);
-  return { ...payload, id };
+  return { ...payload, id, _sourceUpdatedMs: Date.now() };
 }
 
 export async function updateCommunityRecipe(id, data) {
   const user = requireUser();
   const payload = sanitizeRecipePayload(data, user, id);
-  // Firestore rules forbid changing authorUid or createdAt on update;
-  // keeping authorUid equal to existing passes the rule check.
   await updateDoc(doc(db, 'recipes', id), payload);
-  // Keep local saved copy in sync if present
   if (isRecipeSaved(id)) {
-    saveRecipeLocally({ ...payload, id });
+    saveRecipeLocally({ ...payload, id, _sourceUpdatedMs: Date.now() });
   }
   return { ...payload, id };
 }
@@ -409,7 +230,7 @@ export async function createCommunitySetup(data) {
     createdAt: serverTimestamp(),
   };
   await setDoc(doc(db, 'setups', id), payload);
-  return { ...payload, id };
+  return { ...payload, id, _sourceUpdatedMs: Date.now() };
 }
 
 export async function updateCommunitySetup(id, data) {
@@ -417,7 +238,7 @@ export async function updateCommunitySetup(id, data) {
   const payload = sanitizeSetupPayload(data, user, id);
   await updateDoc(doc(db, 'setups', id), payload);
   if (isSetupSaved(id)) {
-    saveSetupLocally({ ...payload, id });
+    saveSetupLocally({ ...payload, id, _sourceUpdatedMs: Date.now() });
   }
   return { ...payload, id };
 }
