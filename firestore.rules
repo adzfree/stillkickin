@@ -1,0 +1,165 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny for all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Shared helpers ──────────────────────────────────────────────
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAuthor(data) {
+      return isSignedIn()
+        && data.authorUid is string
+        && data.authorUid == request.auth.uid;
+    }
+
+    function hasNoPrivilegedFields(data) {
+      return !data.keys().hasAny([
+        'isAdmin',
+        'role',
+        'roles',
+        'isVerified',
+        'verified',
+        'official',
+      ]);
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data)
+        || (data[field] is string
+          && data[field].size() >= minLen
+          && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+        || (data[field] is number
+          && data[field] >= minVal
+          && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    function isOptionalList(data, field, maxLen) {
+      return !(field in data)
+        || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return !(field in data)
+        || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    // ── Entity validation blueprints ────────────────────────────────
+
+    function isValidRecipe(data) {
+      return data.keys().hasAll(['authorUid'])
+        && data.keys().size() <= 40
+        && hasNoPrivilegedFields(data)
+        && data.authorUid is string
+        && data.authorUid.size() >= 1
+        && data.authorUid.size() <= 128
+        && data.authorUid == request.auth.uid
+        && isOptionalString(data, 'id', 1, 128)
+        && isOptionalString(data, 'name', 1, 200)
+        && isOptionalString(data, 'title', 1, 200)
+        && isOptionalString(data, 'description', 0, 5000)
+        && isOptionalString(data, 'targetVolume', 0, 64)
+        && isOptionalString(data, 'estimatedAbv', 0, 64)
+        && isOptionalString(data, 'fermentationTime', 0, 120)
+        && isOptionalString(data, 'fermentationTemp', 0, 120)
+        && isOptionalString(data, 'authorName', 0, 120)
+        && isOptionalNumber(data, 'expectedFG', 0.8, 1.5)
+        && isOptionalList(data, 'ingredients', 100)
+        && isOptionalList(data, 'instructions', 100)
+        && isOptionalList(data, 'tips', 50);
+    }
+
+    function isValidSetup(data) {
+      return data.keys().hasAll(['authorUid'])
+        && data.keys().size() <= 40
+        && hasNoPrivilegedFields(data)
+        && data.authorUid is string
+        && data.authorUid.size() >= 1
+        && data.authorUid.size() <= 128
+        && data.authorUid == request.auth.uid
+        && isOptionalString(data, 'id', 1, 128)
+        && isOptionalString(data, 'name', 1, 200)
+        && isOptionalString(data, 'title', 1, 200)
+        && isOptionalString(data, 'description', 0, 5000)
+        && isOptionalString(data, 'authorName', 0, 120)
+        && isOptionalMap(data, 'elements', 10)
+        && isOptionalBool(data, 'hasVoltageController')
+        && isOptionalBool(data, 'hasTempCutoff')
+        && (!('hasPlates' in data)
+          || data.hasPlates is bool
+          || (data.hasPlates is number && data.hasPlates >= 0 && data.hasPlates <= 50))
+        && isOptionalBool(data, 'hasSightGlass')
+        && isOptionalNumber(data, 'defaultCutoffTemp', 0, 200)
+        && isOptionalMap(data, 'defaultPowerProfile', 20)
+        && isOptionalList(data, 'steps', 50)
+        && isOptionalMap(data, 'stepCopy', 50);
+    }
+
+    // ── Collection rules ────────────────────────────────────────────
+
+    // Public read; authenticated author-only create/update/delete
+    match /recipes/{recipeId} {
+      allow get: if isValidId(recipeId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(recipeId)
+        && isValidRecipe(incoming());
+      allow update: if isSignedIn()
+        && isValidId(recipeId)
+        && isValidRecipe(incoming())
+        && isAuthor(existing())
+        && incoming().authorUid == existing().authorUid
+        && !incoming().diff(existing()).affectedKeys().hasAny(['authorUid', 'createdAt']);
+      allow delete: if isSignedIn()
+        && isValidId(recipeId)
+        && isAuthor(existing());
+    }
+
+    // Public read; authenticated author-only create/update/delete
+    match /setups/{setupId} {
+      allow get: if isValidId(setupId);
+      allow list: if true;
+      allow create: if isSignedIn()
+        && isValidId(setupId)
+        && isValidSetup(incoming());
+      allow update: if isSignedIn()
+        && isValidId(setupId)
+        && isValidSetup(incoming())
+        && isAuthor(existing())
+        && incoming().authorUid == existing().authorUid
+        && !incoming().diff(existing()).affectedKeys().hasAny(['authorUid', 'createdAt']);
+      allow delete: if isSignedIn()
+        && isValidId(setupId)
+        && isAuthor(existing());
+    }
+  }
+}

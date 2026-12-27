@@ -5,6 +5,34 @@ import { getActiveFerment, startFerment, stopFerment, logTemp, logGravity, markN
 import { getActiveRun, createRun, startRun, advanceStep, previousStep, setAmbientTemp, setCutoffTemp, setPower, addForeshotsMl, addHeadsJar, addSnapshot, startUnattended, completeRun, deleteRun, deleteArchivedRun, getProfile, getArchivedRuns, EQUIPMENT_PROFILES } from './distill.js';
 import { renderDistillScreen, renderDistillBottom, renderRunsList, renderSetupPage } from './distill-views.js';
 import { renderCalculator, attachCalculatorEvents } from './calculator-views.js';
+import {
+  getCurrentUser,
+  onAuthChange,
+  signInWithGoogle,
+  signOutUser,
+  getSavedRecipes,
+  saveRecipeLocally,
+  removeSavedRecipe,
+  saveSetupLocally,
+  removeSavedSetup,
+  fetchCommunityRecipes,
+  fetchCommunityRecipe,
+  fetchCommunitySetups,
+  fetchCommunitySetup,
+  createCommunityRecipe,
+  updateCommunityRecipe,
+  deleteCommunityRecipe,
+  createCommunitySetup,
+  updateCommunitySetup,
+  deleteCommunitySetup,
+} from './library.js';
+import {
+  renderLibraryPage,
+  renderRecipeForm,
+  parseRecipeForm,
+  renderSetupForm,
+  parseSetupForm,
+} from './library-views.js';
 
 const router = new Router();
 const main = document.getElementById('app-main');
@@ -17,9 +45,19 @@ function h(str) {
   return div.innerHTML;
 }
 
-/** Cache recipes once loaded. */
-let recipes = null;
+/** Cache built-in recipes once loaded. */
+let builtinRecipes = null;
 let recipesPromise = null;
+
+function renderNavTabs(active) {
+  return `
+    <div class="nav-tabs">
+      <a href="#/" class="nav-tab ${active === 'washes' ? 'active' : ''}">Washes</a>
+      <a href="#/runs" class="nav-tab ${active === 'runs' ? 'active' : ''}">Runs</a>
+      <a href="#/calculator" class="nav-tab ${active === 'calc' ? 'active' : ''}">Calc</a>
+      <a href="#/library" class="nav-tab ${active === 'library' ? 'active' : ''}">Library</a>
+    </div>`;
+}
 
 /** Tracker cleanup function — called when navigating away from a detail page. */
 let trackerCleanup = null;
@@ -31,9 +69,16 @@ function cleanupTracker() {
   }
 }
 
+function getAllRecipes() {
+  const base = builtinRecipes || [];
+  const saved = getSavedRecipes();
+  const baseIds = new Set(base.map(r => r.id));
+  return [...base, ...saved.filter(r => !baseIds.has(r.id))];
+}
+
 function loadRecipes() {
-  if (recipes) return Promise.resolve(recipes);
-  if (recipesPromise) return recipesPromise;
+  if (builtinRecipes) return Promise.resolve(getAllRecipes());
+  if (recipesPromise) return recipesPromise.then(() => getAllRecipes());
 
   recipesPromise = fetch('/data/recipes.json')
     .then(r => {
@@ -41,15 +86,15 @@ function loadRecipes() {
       return r.json();
     })
     .then(data => {
-      recipes = data;
-      return recipes;
+      builtinRecipes = data;
+      return getAllRecipes();
     });
 
   return recipesPromise;
 }
 
 function getRecipe(id) {
-  return recipes ? recipes.find(r => r.id === id) : null;
+  return getAllRecipes().find(r => r.id === id) || null;
 }
 
 function updateHeader(route, data) {
@@ -73,19 +118,30 @@ function updateHeader(route, data) {
 router.on('/', async () => {
   cleanupTracker();
   try {
-    await loadRecipes();
+    const allRecipes = await loadRecipes();
     updateHeader('list');
     const ferment = getActiveFerment();
     if (ferment) ferment._progress = getProgress(ferment);
-    const tabs = `
-      <div class="nav-tabs">
-        <a href="#/" class="nav-tab active">Washes</a>
-        <a href="#/runs" class="nav-tab">Runs</a>
-        <a href="#/calculator" class="nav-tab">Calc</a>
-      </div>`;
-    main.innerHTML = tabs + renderList(recipes, ferment);
+    const renderWashes = () => {
+      main.innerHTML = renderNavTabs('washes') + renderList(getAllRecipes(), ferment);
+    };
+    renderWashes();
+    const onRemoveClick = (e) => {
+      const btn = e.target.closest('[data-action="remove-saved-recipe"]');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const recipeId = btn.dataset.recipeId;
+      if (recipeId && confirm('Remove this saved recipe from your device?')) {
+        removeSavedRecipe(recipeId);
+        renderWashes();
+      }
+    };
+    main.addEventListener('click', onRemoveClick);
+    trackerCleanup = () => main.removeEventListener('click', onRemoveClick);
     main.classList.add('fade-in');
     main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+    void allRecipes;
   } catch (e) {
     main.innerHTML = `<div class="empty-state"><h2>Couldn't load recipes</h2><p>${h(e.message)}</p><p>Check your connection and refresh.</p></div>`;
   }
@@ -95,12 +151,7 @@ router.on('/runs', async () => {
   cleanupTracker();
   updateHeader('list');
   const runs = getArchivedRuns();
-  const tabs = `
-    <div class="nav-tabs">
-      <a href="#/" class="nav-tab">Washes</a>
-      <a href="#/runs" class="nav-tab active">Runs</a>
-      <a href="#/calculator" class="nav-tab">Calc</a>
-    </div>`;
+  const tabs = renderNavTabs('runs');
   main.innerHTML = tabs + renderRunsList(runs);
 
   // Handle delete-run clicks (button inside <a>, stop navigation)
@@ -363,17 +414,304 @@ router.on('/calculator', () => {
   headerBack.classList.add('hidden');
   headerBack.removeAttribute('href');
 
-  const tabs = `
-    <div class="nav-tabs">
-      <a href="#/" class="nav-tab">Washes</a>
-      <a href="#/runs" class="nav-tab">Runs</a>
-      <a href="#/calculator" class="nav-tab active">Calc</a>
-    </div>`;
+  const tabs = renderNavTabs('calc');
   main.innerHTML = tabs + renderCalculator();
   attachCalculatorEvents();
 
   main.classList.add('fade-in');
   main.addEventListener('animationend', () => main.classList.remove('fade-in'), { once: true });
+});
+
+// ── Community Library routes ───────────────────
+
+const libraryState = {
+  activeTab: 'recipes',
+  recipes: [],
+  setups: [],
+  query: '',
+  loaded: false,
+};
+
+router.on('/library', async () => {
+  cleanupTracker();
+  updateHeader('list');
+  headerTitle.textContent = 'Library';
+
+  let loading = !libraryState.loaded;
+  let offlineError = '';
+  let user = getCurrentUser();
+  const ac = new AbortController();
+
+  const render = () => {
+    main.innerHTML = renderNavTabs('library') + renderLibraryPage({
+      activeTab: libraryState.activeTab,
+      user,
+      recipes: libraryState.recipes,
+      setups: libraryState.setups,
+      loading,
+      offlineError,
+      query: libraryState.query,
+    });
+  };
+
+  const refreshData = async () => {
+    loading = true;
+    offlineError = '';
+    render();
+    try {
+      const [r, s] = await Promise.all([
+        fetchCommunityRecipes(),
+        fetchCommunitySetups(),
+      ]);
+      libraryState.recipes = r;
+      libraryState.setups = s;
+      libraryState.loaded = true;
+    } catch (err) {
+      offlineError = err?.message || 'Unable to connect';
+    } finally {
+      loading = false;
+      if (!ac.signal.aborted) render();
+    }
+  };
+
+  const unsubAuth = onAuthChange((nextUser) => {
+    user = nextUser;
+    if (!ac.signal.aborted) render();
+  });
+
+  main.addEventListener('input', (e) => {
+    if (e.target.id === 'lib-search') {
+      libraryState.query = e.target.value;
+      render();
+      const input = document.getElementById('lib-search');
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+  }, { signal: ac.signal });
+
+  main.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === 'lib-tab') {
+      libraryState.activeTab = btn.dataset.tab === 'setups' ? 'setups' : 'recipes';
+      render();
+      return;
+    }
+
+    if (action === 'lib-signin') {
+      try {
+        await signInWithGoogle();
+      } catch (err) {
+        if (err?.code !== 'auth/popup-closed-by-user') {
+          alert('Sign-in failed: ' + (err?.message || err));
+        }
+      }
+      return;
+    }
+
+    if (action === 'lib-signout') {
+      await signOutUser();
+      return;
+    }
+
+    if (action === 'lib-save-recipe') {
+      const item = libraryState.recipes.find(r => r.id === btn.dataset.id);
+      if (item) {
+        saveRecipeLocally(item);
+        render();
+      }
+      return;
+    }
+
+    if (action === 'lib-remove-recipe') {
+      removeSavedRecipe(btn.dataset.id);
+      render();
+      return;
+    }
+
+    if (action === 'lib-delete-recipe') {
+      const id = btn.dataset.id;
+      if (!id || !confirm('Delete this recipe from the public library?')) return;
+      try {
+        await deleteCommunityRecipe(id);
+        libraryState.recipes = libraryState.recipes.filter(r => r.id !== id);
+        render();
+      } catch (err) {
+        alert('Could not delete recipe: ' + (err?.message || err));
+      }
+      return;
+    }
+
+    if (action === 'lib-save-setup') {
+      const item = libraryState.setups.find(s => s.id === btn.dataset.id);
+      if (item) {
+        saveSetupLocally(item);
+        render();
+      }
+      return;
+    }
+
+    if (action === 'lib-remove-setup') {
+      removeSavedSetup(btn.dataset.id);
+      render();
+      return;
+    }
+
+    if (action === 'lib-delete-setup') {
+      const id = btn.dataset.id;
+      if (!id || !confirm('Delete this setup from the public library?')) return;
+      try {
+        await deleteCommunitySetup(id);
+        libraryState.setups = libraryState.setups.filter(s => s.id !== id);
+        render();
+      } catch (err) {
+        alert('Could not delete setup: ' + (err?.message || err));
+      }
+      return;
+    }
+  }, { signal: ac.signal });
+
+  trackerCleanup = () => {
+    ac.abort();
+    unsubAuth();
+  };
+
+  render();
+  await refreshData();
+});
+
+async function mountRecipeEditor(existing) {
+  cleanupTracker();
+  headerTitle.textContent = existing ? 'Edit Recipe' : 'Add Recipe';
+  headerBack.classList.remove('hidden');
+  headerBack.href = '#/library';
+
+  if (!getCurrentUser()) {
+    main.innerHTML = `
+      <div class="empty-state">
+        <h2>Sign in required</h2>
+        <p>Sign in with Google on the Library tab to add or edit recipes.</p>
+        <p><a href="#/library" class="ds-show-form">← Back to Library</a></p>
+      </div>`;
+    return;
+  }
+
+  main.innerHTML = renderRecipeForm(existing);
+  const form = document.getElementById('lib-recipe-form');
+  const errEl = document.getElementById('lib-form-error');
+  const submitBtn = document.getElementById('lib-submit-btn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errEl.classList.add('hidden');
+    submitBtn.disabled = true;
+    submitBtn.textContent = existing ? 'Saving…' : 'Publishing…';
+    try {
+      const data = parseRecipeForm(form);
+      if (existing) {
+        await updateCommunityRecipe(existing.id, data);
+      } else {
+        const created = await createCommunityRecipe(data);
+        saveRecipeLocally(created);
+      }
+      libraryState.activeTab = 'recipes';
+      libraryState.loaded = false;
+      window.location.hash = '#/library';
+    } catch (err) {
+      errEl.textContent = err?.message || 'Failed to save recipe.';
+      errEl.classList.remove('hidden');
+      submitBtn.disabled = false;
+      submitBtn.textContent = existing ? 'Save changes' : 'Publish to library';
+    }
+  });
+}
+
+router.on('/library/recipe/new', () => {
+  mountRecipeEditor(null);
+});
+
+router.on('/library/recipe/:id/edit', async (params) => {
+  cleanupTracker();
+  main.innerHTML = `<div class="empty-state"><p>Loading recipe…</p></div>`;
+  try {
+    const existing = await fetchCommunityRecipe(params.id);
+    if (!existing) {
+      main.innerHTML = renderNotFound();
+      return;
+    }
+    mountRecipeEditor(existing);
+  } catch (err) {
+    main.innerHTML = `<div class="empty-state"><h2>Could not load recipe</h2><p>${h(err?.message || err)}</p></div>`;
+  }
+});
+
+async function mountSetupEditor(existing) {
+  cleanupTracker();
+  headerTitle.textContent = existing ? 'Edit Setup' : 'Add Setup';
+  headerBack.classList.remove('hidden');
+  headerBack.href = '#/library';
+
+  if (!getCurrentUser()) {
+    main.innerHTML = `
+      <div class="empty-state">
+        <h2>Sign in required</h2>
+        <p>Sign in with Google on the Library tab to add or edit setups.</p>
+        <p><a href="#/library" class="ds-show-form">← Back to Library</a></p>
+      </div>`;
+    return;
+  }
+
+  main.innerHTML = renderSetupForm(existing);
+  const form = document.getElementById('lib-setup-form');
+  const errEl = document.getElementById('lib-form-error');
+  const submitBtn = document.getElementById('lib-submit-btn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errEl.classList.add('hidden');
+    submitBtn.disabled = true;
+    submitBtn.textContent = existing ? 'Saving…' : 'Publishing…';
+    try {
+      const data = parseSetupForm(form);
+      if (existing) {
+        await updateCommunitySetup(existing.id, data);
+      } else {
+        const created = await createCommunitySetup(data);
+        saveSetupLocally(created);
+      }
+      libraryState.activeTab = 'setups';
+      libraryState.loaded = false;
+      window.location.hash = '#/library';
+    } catch (err) {
+      errEl.textContent = err?.message || 'Failed to save setup.';
+      errEl.classList.remove('hidden');
+      submitBtn.disabled = false;
+      submitBtn.textContent = existing ? 'Save changes' : 'Publish to library';
+    }
+  });
+}
+
+router.on('/library/setup/new', () => {
+  mountSetupEditor(null);
+});
+
+router.on('/library/setup/:id/edit', async (params) => {
+  cleanupTracker();
+  main.innerHTML = `<div class="empty-state"><p>Loading setup…</p></div>`;
+  try {
+    const existing = await fetchCommunitySetup(params.id);
+    if (!existing) {
+      main.innerHTML = renderNotFound();
+      return;
+    }
+    mountSetupEditor(existing);
+  } catch (err) {
+    main.innerHTML = `<div class="empty-state"><h2>Could not load setup</h2><p>${h(err?.message || err)}</p></div>`;
+  }
 });
 
 // ── Distillation actions ────────────────────────

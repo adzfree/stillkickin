@@ -1,7 +1,7 @@
 /**
  * Distillation screen rendering.
  */
-import { getProfile, getActiveRun } from './distill.js';
+import { getProfile, getActiveRun, getAllProfiles } from './distill.js';
 
 function h(str) {
   const div = document.createElement('div');
@@ -334,7 +334,9 @@ export function renderSetupPage(run) {
           <div class="ds-field-row">
             <label>Equipment</label>
             <select class="ds-select" id="ds-setup-equipment">
-              <option value="digiboil-reflux" ${run.equipment === 'digiboil-reflux' ? 'selected' : ''}>DigiBoil + AlcoEngine Reflux</option>
+              ${Object.values(getAllProfiles()).map(p =>
+                `<option value="${h(p.id)}" ${run.equipment === p.id ? 'selected' : ''}>${h(p.name)}${p._savedFromLibrary ? ' (Saved)' : ''}</option>`
+              ).join('')}
             </select>
           </div>
         </div>

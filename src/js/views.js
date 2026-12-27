@@ -24,9 +24,17 @@ export function renderList(recipes, activeFerment) {
       ? `<div class="ferment-badge">● Fermenting — Day ${activeFerment._progress ? activeFerment._progress.day : '?'}</div>`
       : '';
 
+    const savedBadge = r._savedFromLibrary
+      ? ` <span class="lib-saved-pill">saved</span>`
+      : '';
+    const removeBtn = r._savedFromLibrary
+      ? `<button class="recipe-delete-btn" data-action="remove-saved-recipe" data-recipe-id="${escapeHtml(r.id)}">remove</button>`
+      : '';
+
     return `
       <a href="#/recipe/${r.id}" class="recipe-card">
-        <h2>${escapeHtml(r.name)}${isActive ? ' <span class="ferment-pill">active</span>' : ''}</h2>
+        ${removeBtn}
+        <h2>${escapeHtml(r.name)}${isActive ? ' <span class="ferment-pill">active</span>' : ''}${savedBadge}</h2>
         <p>${escapeHtml(r.description)}</p>
         ${fermentBadge}
         <div class="recipe-stats">

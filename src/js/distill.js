@@ -6,6 +6,8 @@
  * To add a new setup, add an entry to EQUIPMENT_PROFILES.
  */
 
+import { getSavedSetups, normalizeSetup } from './library.js';
+
 const STORAGE_KEY = 'stillkickin-distill-run';
 const ARCHIVE_KEY = 'stillkickin-distill-runs';
 
@@ -123,7 +125,7 @@ export function deleteArchivedRun(runId) {
 }
 
 export function createRun(washId, washName, washVolume, equipmentId) {
-  const profile = EQUIPMENT_PROFILES[equipmentId];
+  const profile = getAllProfiles()[equipmentId];
   if (!profile) throw new Error(`Unknown equipment: ${equipmentId}`);
 
   // Calculate foreshots target from wash volume
@@ -161,7 +163,7 @@ export function startRun(run) {
 }
 
 export function advanceStep(run) {
-  const profile = EQUIPMENT_PROFILES[run.equipment];
+  const profile = getProfile(run);
   if (run.currentStep < profile.steps.length - 1) {
     run.currentStep++;
   }
@@ -246,7 +248,19 @@ export function completeRun(run, data) {
   return run;
 }
 
+/** Return all available equipment profiles (built-in + saved from library). */
+export function getAllProfiles() {
+  const all = { ...EQUIPMENT_PROFILES };
+  for (const raw of getSavedSetups()) {
+    if (raw && raw.id) {
+      all[raw.id] = normalizeSetup(raw);
+    }
+  }
+  return all;
+}
+
 /** Get equipment profile for a run */
 export function getProfile(run) {
-  return EQUIPMENT_PROFILES[run.equipment] || EQUIPMENT_PROFILES['digiboil-reflux'];
+  const all = getAllProfiles();
+  return all[run.equipment] || EQUIPMENT_PROFILES['digiboil-reflux'];
 }
