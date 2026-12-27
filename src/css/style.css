@@ -1958,3 +1958,18 @@ body {
 .lib-advanced-body {
   margin-top: 14px;
 }
+
+/* ── iOS PWA polish (safe area + prevent input auto-zoom) ── */
+
+@supports (padding-top: env(safe-area-inset-top)) {
+  #app-header {
+    padding-top: env(safe-area-inset-top);
+    height: calc(56px + env(safe-area-inset-top));
+  }
+}
+
+.lib-textarea,
+.ds-input,
+.ds-select {
+  font-size: 1rem;
+}

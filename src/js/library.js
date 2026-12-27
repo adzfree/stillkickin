@@ -9,6 +9,8 @@
 
 import {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -37,9 +39,25 @@ export function onAuthChange(cb) {
   return onAuthStateChanged(auth, cb);
 }
 
+// Complete any pending redirect sign-in (iOS standalone PWA fallback)
+if (typeof window !== 'undefined') {
+  getRedirectResult(auth).catch(() => {});
+}
+
 export async function signInWithGoogle() {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    if (
+      err?.code === 'auth/popup-blocked' ||
+      err?.code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser() {
