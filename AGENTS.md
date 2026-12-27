@@ -29,6 +29,9 @@ codebase.
 | `src/js/calculator.js` | Spirit dilution and temperature calibration maths |
 | `src/js/calculator-views.js` | Calculator UI |
 | `src/js/tracker.js` | Ingredient checklist with sessionStorage persistence |
+| `src/js/firebase.js` | Firebase Auth (`auth`, `googleProvider`) + named Firestore (`db`) init |
+| `src/js/library.js` | Community Library Firestore CRUD, Auth helpers, local saved recipes/setups |
+| `src/js/library-views.js` | Library browse/filter, Setup Detail view, progressive Add/Edit forms |
 | `src/css/style.css` | All styles — single file, CSS custom properties, mobile-first |
 | `public/data/recipes.json` | Recipe catalogue (source of truth for wash instructions) |
 | `public/sw.js` | Service worker (offline cache) |
@@ -46,6 +49,8 @@ All state is client-side in `localStorage` (tracker uses `sessionStorage`). No b
 | `stillkickin-calculator` | `calculator-views.js` | Calculator inputs |
 | `stillkickin-tracker-:recipeId` | `tracker.js` | Per-recipe ingredient checklist state (sessionStorage) |
 | `stillkickin-last-temp` | `app.js` | Last logged temperature (pre-fills start form) |
+| `stillkickin-saved-recipes` | `library.js` | Community wash recipes installed locally for offline use |
+| `stillkickin-saved-setups` | `library.js` | Community equipment setups installed locally for offline use |
 
 ## Route Map
 
@@ -57,6 +62,10 @@ All state is client-side in `localStorage` (tracker uses `sessionStorage`). No b
 | `#/recipe/:id` | Recipe detail + tracker/ferment bar | `views.js:renderDetail()` |
 | `#/distill/:runId/setup` | Pre-run setup form (also the target for + New run) | `distill-views.js:renderSetupPage()` |
 | `#/distill/:runId` | Active distillation screen | `distill-views.js:renderDistillScreen()` |
+| `#/library` | Built-in & community Library (Recipes + Setups) | `library-views.js:renderLibraryPage()` |
+| `#/setup/:id` | Equipment setup detail, specs, checklist & run sheet | `library-views.js:renderSetupDetail()` |
+| `#/library/recipe/new`, `#/library/recipe/:id/edit` | Add/edit community wash recipe (author-only) | `library-views.js:renderRecipeForm()` |
+| `#/library/setup/new`, `#/library/setup/:id/edit` | Add/edit community equipment setup (author-only) | `library-views.js:renderSetupForm()` |
 
 ## Equipment Profiles
 
@@ -87,6 +96,14 @@ precache manifest and stamping `CACHE_NAME` with a content hash.
   template, so there is no offline behaviour in dev by design.
 - Changing caching behaviour means reading the plugin in
   `vite.config.js` first.
+
+## Google AI Studio & Firebase Deploy
+
+- **Live URL:** `https://stillkickin.ai.studio/` (Google AI Studio free Starter Tier)
+- **AI Studio workspace:** `https://aistudio.google.com/apps/ca5aa60d-59a2-43eb-91f9-8608ab1f40a1`
+- **Firebase project / DB:** `xenon-operand-740px` / named Firestore database `ai-studio-stillkickin-ca5aa60d-59a2-43eb-91f9-8608ab1f40a1` (`firebase-applet-config.json`, `firestore.rules`)
+- **Pre-approved deploy workflow (Adam, 2026-12-27):** For StillKickin changes, push directly to `adzfree/stillkickin` `main` and upload/republish to the AI Studio workspace (`stillkickin.ai.studio`) without stopping to prompt first.
+- **How to deploy cleanly without wiping Git history:** Never use AI Studio's "Force push to `adzfree/stillkickin`". Instead, build and push to GitHub `main` locally, create a tracked-files archive (`git archive --format=zip HEAD`), upload it in AI Studio Code view (`+` -> `Upload Zip file` -> `Save`), and click `Publish` -> `Republish` -> `Continue with free URL` -> `Publish your app`.
 
 ## Session Handoff
 
