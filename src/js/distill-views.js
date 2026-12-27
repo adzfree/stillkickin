@@ -253,7 +253,7 @@ export function renderDistillBottom(run) {
       <div class="ds-nav-row">
         <button class="ds-nav-btn" data-action="edit-setup">⚙ Setup</button>
         <button class="ds-nav-btn" data-action="snapshot">📸 snapshot</button>
-        <span class="fm-bottom-spacer"></span>
+        <button class="ds-nav-btn" id="ds-wakelock-btn" data-action="toggle-wakelock">☀ Wake</button>
       </div>
     </div>`;
 }

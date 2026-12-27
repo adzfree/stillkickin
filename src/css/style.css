@@ -2041,3 +2041,7 @@ body {
   color: var(--amber-200) !important;
   border-color: var(--color-primary) !important;
 }
+
+.ds-field-row.hidden {
+  display: none;
+}
